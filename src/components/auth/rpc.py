@@ -69,7 +69,9 @@ from src.pub.auth_pb2 import (
     GetRolePermissionsResponse,
     GetUserPermissionsResponse,
     GetUserRoleResponse,
+    ListPartnersResponse,
     ParentUser,
+    PartnerSummary,
     RoleDetail,
     StateDetail,
     UserDetail,
@@ -793,6 +795,38 @@ class AuthServiceGRPC(AuthServiceServicer):
 
         except Exception as exc:
             self.__logger.error(f"Error fetching partner details: {exc}")
+            raise GrpcException(
+                details=RPCExceptionMsg.ERROR_MSG,
+                status_code=StatusCode.INTERNAL,
+            )
+
+    async def ListPartners(self, request, context):
+        """Lightweight partner summary list, for pickers/dropdowns."""
+        try:
+            is_active_only = (
+                request.is_active_only if request.HasField("is_active_only") else False
+            )
+            async with self.__db_session_manager.session() as session:
+                query = select(Partner.id, Partner.name, Partner.is_active).where(
+                    Partner.is_deleted == False
+                )
+                if is_active_only:
+                    query = query.where(Partner.is_active == True)
+                query = query.order_by(Partner.name)
+                rows = (await session.execute(query)).all()
+
+            partners = [
+                PartnerSummary(
+                    partner_id=uuid_str(row.id),
+                    name=row.name,
+                    is_active=row.is_active,
+                )
+                for row in rows
+            ]
+            self.__logger.info(f"Listed {len(partners)} partners")
+            return ListPartnersResponse(message="Success", partners=partners)
+        except Exception as exc:
+            self.__logger.error(f"Error listing partners: {exc}")
             raise GrpcException(
                 details=RPCExceptionMsg.ERROR_MSG,
                 status_code=StatusCode.INTERNAL,

@@ -37,6 +37,9 @@ service AuthService {
     // RPC to get partner details.
     rpc GetPartnerDetails (GetPartnerDetailsRequest) returns (GetPartnerDetailsResponse);
 
+    // RPC to list partners (lightweight summary, for pickers/dropdowns).
+    rpc ListPartners (ListPartnersRequest) returns (ListPartnersResponse);
+
     //RPC to get all active users on basis of partner ID
     rpc GetActiveUsersByPartnerId (GetUserDetailsByPartnerIdRequest) returns (GetUserDetailsByPartnerIdResponse);
 
@@ -257,6 +260,25 @@ message GetPartnerDetailsRequest {
 message GetPartnerDetailsResponse {
     string message = 1;              // Response message.
     PartnerDetail partner_detail = 2; // Partner information.
+}
+
+// The request message for listing partners.
+message ListPartnersRequest {
+    MContext mcontext = 1;             // Metadata context.
+    optional bool is_active_only = 2;  // When true, excludes inactive partners.
+}
+
+// A lightweight partner summary, for pickers/dropdowns.
+message PartnerSummary {
+    string partner_id = 1;
+    string name = 2;
+    bool is_active = 3;
+}
+
+// The response message for listing partners.
+message ListPartnersResponse {
+    string message = 1;
+    repeated PartnerSummary partners = 2;
 }
 
 message ServiceSubscriptionStatus {
