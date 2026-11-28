@@ -59,7 +59,10 @@ class PartnerMetaDataRepository:
         )
         result = await session.execute(
             select(PartnerMetaData).where(
-                PartnerMetaData.partner_id == partner_id, Partner.is_active == True
+                PartnerMetaData.partner_id == partner_id,
+                exists()
+                .where(Partner.id == PartnerMetaData.partner_id)
+                .where(Partner.is_deleted == False),
             )
         )
         return result.scalars().first() is not None
