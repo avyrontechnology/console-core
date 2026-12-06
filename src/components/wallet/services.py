@@ -76,6 +76,7 @@ class WalletService:
         call_id: str,
         billed_minutes: float,
         actor_id: UUID | None = None,
+        service_name: ServiceName = ServiceName.TALKO,
     ) -> dict:
         """Idempotent per-call debit for Talko ledger unification.
 
@@ -110,7 +111,7 @@ class WalletService:
                 partner_id=partner_id,
                 transaction_type=TransactionType.DEBIT,
                 amount=Decimal(str(amount)),
-                service_name=ServiceName.TALKO,
+                service_name=service_name,
                 description="call {} ({} min)".format(call_id, billed_minutes),
                 attributes={"call_id": call_id, "billed_minutes": billed_minutes},
                 # A call charge spends available balance, not frozen funds.

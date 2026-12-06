@@ -13,7 +13,10 @@ class TransactionType(str, Enum):
 
 class ServiceName(str, Enum):
     TALKO = "Talko"
-    OBOTAAI = "Obotaai"
+    # Lowercase to match every other "obotaai" svc_name literal in the
+    # codebase (auth/constant.py, notifications/constants.py, etc.) — unlike
+    # TALKO, never shipped with data under the old "Obotaai" casing.
+    OBOTAAI = "obotaai"
 
 
 class Currency:

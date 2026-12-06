@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 from grpc import StatusCode
 from grpc_interceptor.exceptions import GrpcException
 
+from src.components.wallet.enum import ServiceName
 from src.components.wallet.rpc import WalletServiceGRPC
 from src.pub.partner_wallet_pb2 import (
     GetWalletsByPartnerIdsResponse,
@@ -199,6 +200,7 @@ class TestWalletServiceGRPC:
         request.call_id = "C1"
         request.billed_minutes = 2.0
         request.description = ""
+        request.service_name = ""
 
         self.wallet_service_mock.debit_call_charge = AsyncMock(
             return_value={
@@ -220,6 +222,40 @@ class TestWalletServiceGRPC:
         assert response.remaining_balance == 95.0
         assert response.already_charged is False
         self.wallet_service_mock.debit_call_charge.assert_awaited_once()
+        kwargs = self.wallet_service_mock.debit_call_charge.await_args.kwargs
+        assert kwargs["service_name"] == ServiceName.TALKO
+
+    async def test_wallet_debit_passes_through_caller_service_name(self):
+        """An Obotaai-originated debit must be tagged obotaai, not Talko."""
+        from src.pub.partner_wallet_pb2 import WalletDebitResponse
+
+        request = MagicMock()
+        request.partner_id = "10110110-1101-1011-0110-110110110110"
+        request.amount = 5.0
+        request.currency = "INR"
+        request.call_id = "C-obotaai-1"
+        request.billed_minutes = 2.0
+        request.description = ""
+        request.service_name = "obotaai"
+
+        self.wallet_service_mock.debit_call_charge = AsyncMock(
+            return_value={
+                "transaction_id": UUID("44444444-4444-4444-4444-444444444444"),
+                "amount": 5.0,
+                "remaining_balance": 90.0,
+                "already_charged": False,
+            }
+        )
+
+        response = await self.grpc_service.WalletDebit(
+            request=request,
+            context=self.context_mock,
+            wallet_service=self.wallet_service_mock,
+        )
+
+        assert isinstance(response, WalletDebitResponse)
+        kwargs = self.wallet_service_mock.debit_call_charge.await_args.kwargs
+        assert kwargs["service_name"] == ServiceName.OBOTAAI
 
     async def test_wallet_debit_wallet_not_found(self):
         from src.components.wallet.errors import WalletNotFoundError
@@ -231,6 +267,7 @@ class TestWalletServiceGRPC:
         request.call_id = "C9"
         request.billed_minutes = 1.0
         request.description = ""
+        request.service_name = ""
 
         self.wallet_service_mock.debit_call_charge = AsyncMock(
             side_effect=WalletNotFoundError("x")

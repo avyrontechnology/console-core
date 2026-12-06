@@ -88,14 +88,18 @@ class WalletServiceGRPC(WalletRPCService):
             WalletNotFoundError,
         )
 
+        from src.components.wallet.enum import ServiceName
+
         partner_id = parse_uuid(request.partner_id, "partner_id")
         try:
+            service_name = ServiceName(request.service_name) if request.service_name else ServiceName.TALKO
             result = await wallet_service.debit_call_charge(
                 partner_id=partner_id,
                 amount=request.amount,
                 currency=request.currency or "INR",
                 call_id=request.call_id,
                 billed_minutes=request.billed_minutes,
+                service_name=service_name,
             )
             return WalletDebitResponse(
                 message="Success",

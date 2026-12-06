@@ -135,8 +135,29 @@ class TestWalletService:
 
         kwargs = self.mock_wallet_repo.perform_wallet_transaction.await_args.kwargs
         assert kwargs["debit_from_wallet"] is True
+        assert kwargs["service_name"] == ServiceName.TALKO
         assert result["already_charged"] is False
         assert result["remaining_balance"] == 100.00
+
+    async def test_debit_call_charge_tags_caller_service_name(self):
+        """Obotaai (or any non-Talko caller) must not be mislabeled Talko."""
+        partner_id = UUID("11111111-1111-1111-1111-111111111111")
+        wallet = MagicMock(id=partner_id, balance=Decimal("100.00"))
+        self.mock_wallet_repo.get_wallet_by_partner_id.return_value = wallet
+        self.mock_wallet_repo.find_transaction_by_attribute.return_value = None
+        self.mock_wallet_repo.perform_wallet_transaction.return_value = wallet
+
+        await self.wallet_service.debit_call_charge(
+            partner_id=partner_id,
+            amount=2.5,
+            currency="INR",
+            call_id="call-2",
+            billed_minutes=3,
+            service_name=ServiceName.OBOTAAI,
+        )
+
+        kwargs = self.mock_wallet_repo.perform_wallet_transaction.await_args.kwargs
+        assert kwargs["service_name"] == ServiceName.OBOTAAI
 
     async def test_debit_call_charge_retry_is_not_double_charged(self):
         partner_id = UUID("11111111-1111-1111-1111-111111111111")

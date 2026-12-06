@@ -51,6 +51,9 @@ message WalletDebitRequest {
     string call_id = 4;
     double billed_minutes = 5;
     string description = 6;
+    // Which product incurred the charge (e.g. "talko", "obotaai"). Empty
+    // defaults to "talko" server-side for callers predating this field.
+    string service_name = 7;
 }
 
 message WalletDebitResponse {
