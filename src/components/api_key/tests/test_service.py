@@ -335,3 +335,78 @@ class TestApiKeyService:
         self.user_repository_mock.get_user_by_user_id.assert_awaited_once_with(UUID("11111111-1111-1111-1111-111111111111"), UUID("10101010-1010-1010-1010-101010101010"))
         _, kwargs = self.api_key_repository_mock.generate_api_key.call_args
         assert kwargs["user_context"] == {"user_id": "11111111-1111-1111-1111-111111111111"}
+
+    # -------------------- create_api_key (multi-key) --------------------
+
+    async def test_create_api_key_success(self):
+        self.api_key_repository_mock.generate_api_key.return_value = self.api_key_response
+
+        result = await self.api_key_service.create_api_key(
+            self.current_user, description="Obotaai integration"
+        )
+
+        assert isinstance(result, ApiKeyResponse)
+        _, kwargs = self.api_key_repository_mock.generate_api_key.call_args
+        assert kwargs["description"] == "Obotaai integration"
+        # Does not touch any existing key — no inactivate call, unlike
+        # re_generate_api_key.
+        self.api_key_repository_mock.inactivate_api_key.assert_not_awaited()
+
+    async def test_create_api_key_validates_scopes(self):
+        with pytest.raises(ApiKeyException):
+            await self.api_key_service.create_api_key(
+                self.current_user, scopes=["not:a:real:slug"]
+            )
+        self.api_key_repository_mock.generate_api_key.assert_not_awaited()
+
+    # -------------------- list_api_keys (multi-key) --------------------
+
+    async def test_list_api_keys_success(self):
+        other = ApiKeyResponse(
+            id=UUID("22222222-2222-2222-2222-222222222222"),
+            key="other-key-value",
+            description="Second key",
+            is_active=True,
+            partner_id=UUID("10101010-1010-1010-1010-101010101010"),
+        )
+        self.api_key_repository_mock.list_api_keys_by_partner.return_value = [
+            self.api_key_response,
+            other,
+        ]
+
+        result = await self.api_key_service.list_api_keys(self.current_user)
+
+        assert len(result) == 2
+        assert all(isinstance(r, ApiKeyResponse) for r in result)
+        self.api_key_repository_mock.list_api_keys_by_partner.assert_awaited_once_with(
+            UUID("10101010-1010-1010-1010-101010101010")
+        )
+
+    # -------------------- revoke_api_key (multi-key) --------------------
+
+    async def test_revoke_api_key_success(self):
+        self.api_key_repository_mock.revoke_api_key_by_id.return_value = self.api_key_response
+
+        result = await self.api_key_service.revoke_api_key(
+            key_id=UUID("11111111-1111-1111-1111-111111111111"),
+            current_user=self.current_user,
+        )
+
+        assert isinstance(result, ApiKeyResponse)
+        self.api_key_repository_mock.revoke_api_key_by_id.assert_awaited_once_with(
+            partner_id=UUID("10101010-1010-1010-1010-101010101010"),
+            key_id=UUID("11111111-1111-1111-1111-111111111111"),
+            current_user_id=UUID("11111111-1111-1111-1111-111111111111"),
+        )
+        self.cache_helper_mock.delete_cache.assert_awaited_once_with(
+            key=RedisKeys.PARTNER_API_KEY.format(UUID("10101010-1010-1010-1010-101010101010"))
+        )
+
+    async def test_revoke_api_key_not_found(self):
+        self.api_key_repository_mock.revoke_api_key_by_id.return_value = None
+
+        with pytest.raises(ApiKeyNotFoundError):
+            await self.api_key_service.revoke_api_key(
+                key_id=UUID("99999999-9999-9999-9999-999999999999"),
+                current_user=self.current_user,
+            )

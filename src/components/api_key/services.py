@@ -266,6 +266,135 @@ class ApiKeyService:
             )
             raise ex
 
+    async def create_api_key(
+        self,
+        current_user: dict = None,
+        partner_id: UUID = None,
+        description: str | None = None,
+        scopes: list | None = None,
+        user_context: dict | None = None,
+        expires_at: int | None = None,
+        auth_service: AuthService = None,
+    ) -> ApiKeyResponse:
+        """Create a new, additional API key for a partner (multi-key).
+
+        Unlike ``re_generate_api_key``, does not inactivate any existing
+        key — a partner can hold several active, independently scoped keys
+        at once (e.g. one per integration).
+        """
+        try:
+            auth_service = auth_service or self.__auth_service
+            partner_id, user_id = await self.__resolve_partner_access(
+                current_user=current_user,
+                partner_id=partner_id,
+                auth_service=auth_service,
+            )
+
+            if scopes is not None:
+                await self.__validate_scopes(scopes, auth_service)
+
+            if user_context is not None:
+                await self.__validate_user_context(user_context, partner_id)
+            elif current_user:
+                user_context = {
+                    "user_id": str(current_user.get(CurrentUserMap.USER_ID))
+                }
+
+            self.__console_service_logger.info(
+                f"Creating new API key for partner_id: {partner_id}"
+            )
+
+            new_key = await self.__api_key_repository.generate_api_key(
+                partner_id=partner_id,
+                current_user_id=user_id,
+                scopes=scopes,
+                user_context=user_context,
+                expires_at=expires_at,
+                description=description,
+            )
+
+            self.__console_service_logger.info(
+                f"API key created successfully for partner_id={partner_id}, key_id={new_key.id}"
+            )
+
+            return ApiKeyResponse.model_validate(new_key)
+
+        except Exception as ex:
+            self.__console_service_logger.error(
+                f"Unexpected error creating API key for partner: {partner_id}, Error: {str(ex)}"
+            )
+            raise ex
+
+    async def list_api_keys(
+        self,
+        current_user: dict = None,
+        partner_id: UUID = None,
+        auth_service: AuthService = None,
+    ) -> list[ApiKeyResponse]:
+        """List every active API key for a partner (multi-key)."""
+        try:
+            auth_service = auth_service or self.__auth_service
+            partner_id, _ = await self.__resolve_partner_access(
+                current_user=current_user,
+                partner_id=partner_id,
+                auth_service=auth_service,
+            )
+
+            self.__console_service_logger.info(
+                f"Listing active API keys for partner_id: {partner_id}"
+            )
+
+            keys = await self.__api_key_repository.list_api_keys_by_partner(partner_id)
+            return [ApiKeyResponse.model_validate(k) for k in keys]
+
+        except Exception as ex:
+            self.__console_service_logger.error(
+                f"Unexpected error listing API keys for partner: {partner_id}, Error: {str(ex)}"
+            )
+            raise ex
+
+    async def revoke_api_key(
+        self,
+        key_id: UUID,
+        current_user: dict = None,
+        partner_id: UUID = None,
+        auth_service: AuthService = None,
+    ) -> ApiKeyResponse:
+        """Revoke one specific key by id (multi-key — targets exactly one
+        row, unlike ``inactivate_api_key`` which inactivates whichever key
+        is active for the whole partner).
+        """
+        try:
+            auth_service = auth_service or self.__auth_service
+            partner_id, user_id = await self.__resolve_partner_access(
+                current_user=current_user,
+                partner_id=partner_id,
+                auth_service=auth_service,
+            )
+
+            self.__console_service_logger.info(
+                f"Revoking API key id={key_id} for partner_id: {partner_id}"
+            )
+
+            await self.__cache_helper.delete_cache(
+                key=RedisKeys.PARTNER_API_KEY.format(partner_id)
+            )
+
+            result = await self.__api_key_repository.revoke_api_key_by_id(
+                partner_id=partner_id, key_id=key_id, current_user_id=user_id
+            )
+
+            if not result:
+                raise ApiKeyNotFoundError(partner_id)
+
+            return ApiKeyResponse.model_validate(result)
+
+        except Exception as ex:
+            self.__console_service_logger.error(
+                f"Unexpected error revoking API key id={key_id} for partner: {partner_id}, Error: {str(ex)}"
+            )
+            raise ex
+
     async def __resolve_partner_access(
         self,
         *,

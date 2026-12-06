@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query, Request, status
 
 from src.components.api_key.errors import ApiKeyNotFoundError
 from src.components.api_key.schemas import (
+    ApiKeyCreateRequest,
     ApiKeyGenerateRequest,
     ApiKeyResponse,
     ApiKeyUpdateRequest,
@@ -202,6 +203,117 @@ class ApiKeysController:
         except Exception as exc:
             console_service_logger.error(
                 f"Unexpected error while fetching API key for partner: {partner_id}. Error: {str(exc)}"
+            )
+            return InternalServerErrorResponse(ErrorMsg.INTERNAL_SERVER_ERROR)
+
+    @api_key_router.post("/api_keys", response_model=ApiKeyResponse, status_code=status.HTTP_201_CREATED)
+    @permission_check("console:create_api_key")
+    @inject
+    async def create_api_key(
+        request: Request,
+        payload: Optional[ApiKeyCreateRequest] = None,
+        partner_id: Optional[UUID] = None,
+        api_key_service: ApiKeyService = Depends(Provide[Container.api_key_service]),
+        console_service_logger: ConsoleServiceLogger = Depends(
+            Provide[Container.console_service_logger]
+        ),
+    ):
+        """
+        Create an additional API key for a partner (multi-key). Unlike
+        ``/generate_api_key``, existing keys are left active.
+        """
+        try:
+            current_user: dict = request.state.user
+            console_service_logger.info(
+                f"Attempting to create api key for partner: {partner_id}"
+            )
+            api_key = await api_key_service.create_api_key(
+                current_user=current_user,
+                partner_id=partner_id,
+                description=payload.description if payload else None,
+                scopes=payload.scopes if payload else None,
+                user_context=payload.user_context if payload else None,
+                expires_at=payload.expires_at if payload else None,
+            )
+            return SuccessResponse(api_key)
+        except ApiKeyException as exc:
+            console_service_logger.warning(f"Error occurred while creating api key: {exc}")
+            return BadRequestResponse(str(exc))
+        except PartnerNotFoundError as exc:
+            console_service_logger.warning(f"Partner not found while creating api key: {exc}")
+            return NotFoundResponse(str(exc))
+        except Exception as exc:
+            console_service_logger.error(
+                "Unexpected error while creating api_key: {}".format(str(exc))
+            )
+            return InternalServerErrorResponse(ErrorMsg.INTERNAL_SERVER_ERROR)
+
+    @api_key_router.get("/api_keys", response_model=List[ApiKeyResponse])
+    @permission_check("console:list_api_keys")
+    @inject
+    async def list_api_keys(
+        request: Request,
+        partner_id: Optional[UUID] = None,
+        api_key_service: ApiKeyService = Depends(Provide[Container.api_key_service]),
+        console_service_logger: ConsoleServiceLogger = Depends(
+            Provide[Container.console_service_logger]
+        ),
+    ):
+        """
+        List every active API key for a partner (multi-key).
+        """
+        try:
+            current_user: dict = request.state.user
+            console_service_logger.info(
+                f"Listing api keys for partner: {partner_id}"
+            )
+            keys = await api_key_service.list_api_keys(
+                current_user=current_user, partner_id=partner_id
+            )
+            return SuccessResponse(keys)
+        except PartnerNotFoundError as exc:
+            console_service_logger.warning(f"Partner not found while listing api keys: {exc}")
+            return NotFoundResponse(str(exc))
+        except Exception as exc:
+            console_service_logger.error(
+                "Unexpected error while listing api_keys: {}".format(str(exc))
+            )
+            return InternalServerErrorResponse(ErrorMsg.INTERNAL_SERVER_ERROR)
+
+    @api_key_router.delete("/api_keys/{key_id}", response_model=ApiKeyResponse)
+    @permission_check("console:revoke_api_key")
+    @inject
+    async def revoke_api_key(
+        request: Request,
+        key_id: UUID,
+        partner_id: Optional[UUID] = None,
+        api_key_service: ApiKeyService = Depends(Provide[Container.api_key_service]),
+        console_service_logger: ConsoleServiceLogger = Depends(
+            Provide[Container.console_service_logger]
+        ),
+    ):
+        """
+        Revoke one specific API key by id (multi-key — other keys for the
+        partner stay active).
+        """
+        try:
+            current_user: dict = request.state.user
+            console_service_logger.info(
+                f"Attempting to revoke api key id={key_id} for partner: {partner_id}"
+            )
+            api_key = await api_key_service.revoke_api_key(
+                key_id=key_id, current_user=current_user, partner_id=partner_id
+            )
+            return SuccessResponse(api_key)
+        except ApiKeyNotFoundError as exc:
+            console_service_logger.warning(f"No active API key id={key_id} found")
+            return NotFoundResponse(str(exc))
+        except PartnerNotFoundError as exc:
+            console_service_logger.warning(f"Partner not found while revoking api key: {exc}")
+            return NotFoundResponse(str(exc))
+        except Exception as exc:
+            console_service_logger.error(
+                f"Unexpected error while revoking api_key id={key_id}: {str(exc)}"
             )
             return InternalServerErrorResponse(ErrorMsg.INTERNAL_SERVER_ERROR)
 

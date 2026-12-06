@@ -28,6 +28,7 @@ class ApiKeyRepository:
         scopes: list | None = None,
         user_context: dict | None = None,
         expires_at: int | None = None,
+        description: str | None = None,
     ):
         """
         Generate and insert a new API key for a partner.
@@ -45,6 +46,7 @@ class ApiKeyRepository:
                     scopes=scopes,
                     user_context=user_context,
                     expires_at=expires_at,
+                    description=description,
                 )
 
                 session.add(api_key)
@@ -219,6 +221,84 @@ class ApiKeyRepository:
             self.__console_service_logger.error(
                 f"Unexpected error while updating API key metadata for "
                 f"partner_id={partner_id}: {str(ex)}"
+            )
+            raise
+
+    async def list_api_keys_by_partner(self, partner_id: UUID) -> List[ApiKey]:
+        """
+        List every active API key for a partner (multi-key: unlike
+        ``get_active_api_key``, does not assume there is only one).
+        """
+        try:
+            async with self.__session_factory() as session:
+                self.__console_service_logger.info(
+                    f"Listing active API keys for partner_id: {partner_id}"
+                )
+
+                result = await session.execute(
+                    select(ApiKey).where(
+                        ApiKey.partner_id == partner_id,
+                        ApiKey.is_active == True,
+                    )
+                )
+
+                return list(result.scalars().all())
+
+        except Exception as ex:
+            self.__console_service_logger.error(
+                f"Error listing API keys for partner_id={partner_id}: {str(ex)}"
+            )
+            raise
+
+    async def revoke_api_key_by_id(
+        self, partner_id: UUID, key_id: UUID, current_user_id: UUID
+    ) -> ApiKey | None:
+        """
+        Mark one specific key (by id) inactive, scoped to its owning partner
+        so a caller can never revoke another partner's key. Unlike
+        ``inactivate_api_key`` (single-key, partner-wide), this targets one
+        row among potentially several active keys.
+        """
+        try:
+            async with self.__session_factory() as session:
+                self.__console_service_logger.info(
+                    f"Attempting to revoke API key id={key_id} for partner_id={partner_id}"
+                )
+
+                stmt = (
+                    update(ApiKey)
+                    .where(
+                        ApiKey.id == key_id,
+                        ApiKey.partner_id == partner_id,
+                        ApiKey.is_active.is_(True),
+                    )
+                    .values(is_active=False, updated_by=current_user_id)
+                    .returning(ApiKey)
+                )
+
+                result = await session.execute(stmt)
+                api_key = result.scalar_one_or_none()
+
+                if not api_key:
+                    self.__console_service_logger.warning(
+                        f"No active API key id={key_id} found for partner_id={partner_id}"
+                    )
+                    return None
+
+                await session.commit()
+                # expire_on_commit is on — refresh while still session-bound,
+                # same as update_active_api_key_metadata, or callers hit
+                # DetachedInstanceError serializing it post-commit.
+                await session.refresh(api_key)
+
+                self.__console_service_logger.info(
+                    f"API key id={key_id} for partner_id={partner_id} revoked by user_id={current_user_id}"
+                )
+
+                return api_key
+        except Exception as ex:
+            self.__console_service_logger.error(
+                f"Unexpected error while revoking API key id={key_id} for partner_id={partner_id}: {str(ex)}"
             )
             raise
 

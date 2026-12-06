@@ -174,6 +174,9 @@ class PermissionCategories:
             ("update_api_key", False),
             ("get_api_key", False),
             ("inactivate_api_key", False),
+            ("create_api_key", False),
+            ("list_api_keys", False),
+            ("revoke_api_key", False),
         ],
         "Partner Database Config": [
             ("delete_partner_db_config", False),  

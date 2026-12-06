@@ -31,6 +31,20 @@ class ApiKeyGenerateRequest(BaseModel):
     expires_at: Optional[int] = None
 
 
+class ApiKeyCreateRequest(BaseModel):
+    """Body for POST /api_keys (multi-key: creates an additional key,
+    doesn't rotate/inactivate any existing one).
+
+    ``description`` labels the key (e.g. "Obotaai integration") so a partner
+    with several keys can tell them apart when listing.
+    """
+
+    description: Optional[str] = None
+    scopes: Optional[List[str]] = None
+    user_context: Optional[Dict] = None
+    expires_at: Optional[int] = None
+
+
 class ApiKeyUpdateRequest(BaseModel):
     """Body for the in-place metadata update endpoint (PATCH /api_key).
 
