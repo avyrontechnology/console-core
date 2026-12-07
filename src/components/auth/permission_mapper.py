@@ -340,3 +340,22 @@ class PermissionCategories:
             ("request_skin_simulation", False),
         ],
     }
+
+    #: Literal (NOT app-prefixed) legacy scope strings voiceai's own
+    #: Principal.has_scope() checks against API-key principals directly
+    #: (console-core auth/RBAC/wallet migration, Phase 4 —
+    #: voiceai's .claude/plans/merry-dancing-giraffe.md). console-core's
+    #: ApiKeyService rejects any scope that isn't a known permission slug,
+    #: so these are seeded as-is — not under an "obotaai:" prefix like
+    #: OBOTAAI_PERMISSIONS above — meaning an API key's granted scopes keep
+    #: matching voiceai's local checks byte-for-byte once storage/
+    #: validation moves to console-core. category -> list of literal slugs.
+    OBOTAAI_BRIDGE_SCOPES: dict[str, list[str]] = {
+        "Obotaai Legacy Scopes (bridge)": [
+            "platform:read",
+            "platform:write",
+            "calls:write",
+            "agents:write",
+            "*",
+        ],
+    }

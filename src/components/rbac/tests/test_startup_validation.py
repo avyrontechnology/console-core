@@ -129,3 +129,15 @@ async def test_validate_raises_on_missing():
     with patch.object(sv, "collect_route_slugs", return_value={"console:zzz"}):
         with pytest.raises(RuntimeError, match="console:zzz"):
             await sv.validate_route_permissions(factory)
+
+
+def test_mapper_metadata_includes_literal_bridge_scopes():
+    """console-core migration Phase 4: voiceai's API-key scopes are seeded
+    as their exact literal strings (NOT console:/obotaai:-prefixed), so
+    Principal.has_scope() keeps matching them byte-for-byte."""
+    meta = sv._mapper_metadata()
+    for slug in ("platform:read", "platform:write", "calls:write", "agents:write", "*"):
+        assert slug in meta, f"{slug} missing from mapper metadata"
+        assert meta[slug]["is_internal"] is True
+    # Never double-prefixed — these are not "obotaai:platform:read" etc.
+    assert "obotaai:platform:read" not in meta

@@ -47,6 +47,18 @@ def _mapper_metadata() -> dict[str, dict]:
                 "display_text": f"{title} ({category})",
                 "is_internal": bool(is_internal),
             }
+    # Literal legacy scope strings (console-core migration Phase 4) — not
+    # app-prefixed, seeded as their exact slug so voiceai's API-key
+    # principals keep matching them byte-for-byte. Always internal: no
+    # partner-facing role UI should offer these for assignment.
+    for category, slugs in PermissionCategories.OBOTAAI_BRIDGE_SCOPES.items():
+        for slug in slugs:
+            meta[slug] = {
+                "title": slug,
+                "category": category,
+                "display_text": f"{slug} ({category})",
+                "is_internal": True,
+            }
     return meta
 
 
