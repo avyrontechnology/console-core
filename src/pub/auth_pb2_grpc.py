@@ -170,6 +170,26 @@ class AuthServiceStub(object):
                 request_serializer=auth__pb2.GetPartnerRolesRequest.SerializeToString,
                 response_deserializer=auth__pb2.GetPartnerRolesResponse.FromString,
                 _registered_method=True)
+        self.CreateInvite = channel.unary_unary(
+                '/auth.AuthService/CreateInvite',
+                request_serializer=auth__pb2.CreateInviteRequest.SerializeToString,
+                response_deserializer=auth__pb2.CreateInviteResponse.FromString,
+                _registered_method=True)
+        self.AcceptInvite = channel.unary_unary(
+                '/auth.AuthService/AcceptInvite',
+                request_serializer=auth__pb2.AcceptInviteRequest.SerializeToString,
+                response_deserializer=auth__pb2.AcceptInviteResponse.FromString,
+                _registered_method=True)
+        self.ListInvites = channel.unary_unary(
+                '/auth.AuthService/ListInvites',
+                request_serializer=auth__pb2.ListInvitesRequest.SerializeToString,
+                response_deserializer=auth__pb2.ListInvitesResponse.FromString,
+                _registered_method=True)
+        self.RevokeInvite = channel.unary_unary(
+                '/auth.AuthService/RevokeInvite',
+                request_serializer=auth__pb2.RevokeInviteRequest.SerializeToString,
+                response_deserializer=auth__pb2.RevokeInviteResponse.FromString,
+                _registered_method=True)
 
 
 class AuthServiceServicer(object):
@@ -367,6 +387,41 @@ class AuthServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def CreateInvite(self, request, context):
+        """RPC to create a pending invite for a partner. Requires acting_user_id
+        to hold the console:update_user permission (same tier as other
+        user-directory-management actions).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def AcceptInvite(self, request, context):
+        """RPC to redeem an invite token and create the invited user. Wraps
+        InviteService.accept_invite (which itself wraps AuthService.sing_up)
+        — no acting-caller permission check: the token itself is the
+        authorization, matching CreateUser's public self-serve-signup gate.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListInvites(self, request, context):
+        """RPC to list a partner's pending/accepted invites. Requires
+        acting_user_id to hold the console:update_user permission.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RevokeInvite(self, request, context):
+        """RPC to revoke a pending invite. Requires acting_user_id to hold the
+        console:update_user permission.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_AuthServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -504,6 +559,26 @@ def add_AuthServiceServicer_to_server(servicer, server):
                     servicer.GetPartnerRoles,
                     request_deserializer=auth__pb2.GetPartnerRolesRequest.FromString,
                     response_serializer=auth__pb2.GetPartnerRolesResponse.SerializeToString,
+            ),
+            'CreateInvite': grpc.unary_unary_rpc_method_handler(
+                    servicer.CreateInvite,
+                    request_deserializer=auth__pb2.CreateInviteRequest.FromString,
+                    response_serializer=auth__pb2.CreateInviteResponse.SerializeToString,
+            ),
+            'AcceptInvite': grpc.unary_unary_rpc_method_handler(
+                    servicer.AcceptInvite,
+                    request_deserializer=auth__pb2.AcceptInviteRequest.FromString,
+                    response_serializer=auth__pb2.AcceptInviteResponse.SerializeToString,
+            ),
+            'ListInvites': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListInvites,
+                    request_deserializer=auth__pb2.ListInvitesRequest.FromString,
+                    response_serializer=auth__pb2.ListInvitesResponse.SerializeToString,
+            ),
+            'RevokeInvite': grpc.unary_unary_rpc_method_handler(
+                    servicer.RevokeInvite,
+                    request_deserializer=auth__pb2.RevokeInviteRequest.FromString,
+                    response_serializer=auth__pb2.RevokeInviteResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -1236,6 +1311,114 @@ class AuthService(object):
             '/auth.AuthService/GetPartnerRoles',
             auth__pb2.GetPartnerRolesRequest.SerializeToString,
             auth__pb2.GetPartnerRolesResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CreateInvite(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/auth.AuthService/CreateInvite',
+            auth__pb2.CreateInviteRequest.SerializeToString,
+            auth__pb2.CreateInviteResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def AcceptInvite(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/auth.AuthService/AcceptInvite',
+            auth__pb2.AcceptInviteRequest.SerializeToString,
+            auth__pb2.AcceptInviteResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListInvites(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/auth.AuthService/ListInvites',
+            auth__pb2.ListInvitesRequest.SerializeToString,
+            auth__pb2.ListInvitesResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RevokeInvite(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/auth.AuthService/RevokeInvite',
+            auth__pb2.RevokeInviteRequest.SerializeToString,
+            auth__pb2.RevokeInviteResponse.FromString,
             options,
             channel_credentials,
             insecure,

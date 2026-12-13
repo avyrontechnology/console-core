@@ -84,6 +84,25 @@ service AuthService {
     // permission check, matching the other partner-scoped read RPCs above.
     rpc GetPartnerRoles (GetPartnerRolesRequest) returns (GetPartnerRolesResponse);
 
+    // RPC to create a pending invite for a partner. Requires acting_user_id
+    // to hold the console:update_user permission (same tier as other
+    // user-directory-management actions).
+    rpc CreateInvite (CreateInviteRequest) returns (CreateInviteResponse);
+
+    // RPC to redeem an invite token and create the invited user. Wraps
+    // InviteService.accept_invite (which itself wraps AuthService.sing_up)
+    // — no acting-caller permission check: the token itself is the
+    // authorization, matching CreateUser's public self-serve-signup gate.
+    rpc AcceptInvite (AcceptInviteRequest) returns (AcceptInviteResponse);
+
+    // RPC to list a partner's pending/accepted invites. Requires
+    // acting_user_id to hold the console:update_user permission.
+    rpc ListInvites (ListInvitesRequest) returns (ListInvitesResponse);
+
+    // RPC to revoke a pending invite. Requires acting_user_id to hold the
+    // console:update_user permission.
+    rpc RevokeInvite (RevokeInviteRequest) returns (RevokeInviteResponse);
+
 }
 
 //  service for get partner meta data definitions
@@ -642,4 +661,59 @@ message GetPartnerRolesRequest {
 message GetPartnerRolesResponse {
     string              message = 1;
     repeated RoleDetail roles   = 2;
+}
+
+message CreateInviteRequest {
+    string acting_user_id = 1;
+    string email = 2;
+    string name = 3;    // optional
+    string role_id = 4;
+}
+
+message CreateInviteResponse {
+    string invite_id = 1;
+    string email = 2;
+    string token = 3;  // raw invite token — HYBRID delivery, same as voiceai's own invite flow
+    string expires_at = 4;
+}
+
+message AcceptInviteRequest {
+    string token = 1;
+    string name = 2;          // optional, falls back to the inviter-supplied name
+    string password = 3;
+    string phone_number = 4;
+}
+
+message AcceptInviteResponse {
+    string user_id = 1;
+    string name = 2;
+    string email = 3;
+    string partner_id = 4;
+    string role_id = 5;
+}
+
+message ListInvitesRequest {
+    string acting_user_id = 1;
+}
+
+message InviteDetail {
+    string id = 1;
+    string email = 2;
+    string name = 3;
+    string role_id = 4;
+    string expires_at = 5;
+    bool accepted = 6;
+}
+
+message ListInvitesResponse {
+    repeated InviteDetail invites = 1;
+}
+
+message RevokeInviteRequest {
+    string acting_user_id = 1;
+    string invite_id = 2;
+}
+
+message RevokeInviteResponse {
+    string message = 1;
 }

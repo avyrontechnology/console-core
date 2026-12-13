@@ -61,6 +61,8 @@ from src.components.user.repositories import UserRepository
 from src.components.user.services import UserService
 from src.components.user_config.repositories import UserConfigRepository
 from src.components.user_config.services import UserConfigService
+from src.components.user_invite.repositories import InviteRepository
+from src.components.user_invite.service import InviteService
 from src.components.user_metadata.repositories import UserMetadataRepository
 from src.components.user_metadata.services import UserMetadataService
 from src.components.user_tracker.repositories import UserTrackerRepository
@@ -269,6 +271,17 @@ class Container(containers.DeclarativeContainer):
     audit_service = providers.Factory(
         AuditService,
         audit_log_repository=audit_log_repository,
+    )
+
+    invite_repository = providers.Factory(
+        InviteRepository,
+        session_factory=db.provided.session,
+    )
+
+    invite_service = providers.Factory(
+        InviteService,
+        invite_repository=invite_repository,
+        audit_service=audit_service,
     )
 
     constants_repository = providers.Factory(

@@ -45,10 +45,12 @@ from src.core.container import Container
 from src.core.db import DatabaseSessionManager
 from src.core.environment import ENV
 from src.pub.auth_pb2 import (
+    AcceptInviteResponse,
     ActiveUserDetails,
     ChildHierarchy,
     CityDetail,
     CountryDetail,
+    CreateInviteResponse,
     CreateUserResponse,
     GetAllRolesResponse,
     GetCitiesByIdsResponse,
@@ -71,10 +73,13 @@ from src.pub.auth_pb2 import (
     GetRolePermissionsResponse,
     GetUserPermissionsResponse,
     GetUserRoleResponse,
+    InviteDetail,
+    ListInvitesResponse,
     ListPartnersResponse,
     ParentUser,
     PartnerSummary,
     ResetPasswordRpcResponse,
+    RevokeInviteResponse,
     RoleDetail,
     StateDetail,
     UserDetail,
@@ -94,6 +99,8 @@ from src.components.partner_role.error import PartnerRoleException
 from src.components.partner_role.service import PartnerRoleService
 from src.components.rbac.grpc_permission import require_grpc_permission
 from src.components.user.repositories import UserRepository
+from src.components.user_invite.errors import InviteAlreadyPendingError, InviteInvalidError, InviteNotFoundError
+from src.components.user_invite.service import InviteService
 from src.exceptions import AuthException
 from sqlalchemy.exc import IntegrityError as _SAIntegrityError
 import pydantic
@@ -1719,5 +1726,186 @@ class AuthServiceGRPC(AuthServiceServicer):
             raise GrpcException(details=str(exc), status_code=StatusCode.NOT_FOUND)
         except Exception as exc:
             self.__logger.error(f"[gRPC]: Error occurred while listing roles for partner: {partner_id}. error: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.INTERNAL)
+
+    @inject
+    async def CreateInvite(
+        self,
+        request,
+        context,
+        invite_service: InviteService = Depends(Provide[Container.invite_service]),
+        user_service: UserService = Depends(Provide[Container.console_service]),
+        partner_config_service: PartnerConfigService = Depends(
+            Provide[Container.partner_config_service]
+        ),
+    ):
+        """Wraps InviteService.create_invite. Requires acting_user_id to hold
+        the console:update_user permission (same tier as other
+        user-directory-management actions)."""
+        acting_user_id = parse_uuid(request.acting_user_id, "acting_user_id")
+
+        try:
+            self.__logger.info(f"[gRPC]: Attempting to invite {request.email} (acting user: {acting_user_id})")
+            current_user = await require_grpc_permission(
+                acting_user_id=acting_user_id,
+                permission_name="console:update_user",
+                user_service=user_service,
+                partner_config_service=partner_config_service,
+            )
+            invite, token = await invite_service.create_invite(
+                current_user=current_user,
+                email=request.email,
+                role_id=parse_uuid(request.role_id, "role_id"),
+                name=request.name or None,
+            )
+            return CreateInviteResponse(
+                invite_id=uuid_str(invite.id),
+                email=invite.email,
+                token=token,
+                expires_at=str(invite.expires_at),
+            )
+        except GrpcException:
+            raise
+        except InviteAlreadyPendingError as exc:
+            self.__logger.error(f"[gRPC]: Rejected invite for {request.email}. error: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.ALREADY_EXISTS)
+        except Exception as exc:
+            self.__logger.error(f"[gRPC]: Error occurred while inviting {request.email}. error: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.INTERNAL)
+
+    @inject
+    async def AcceptInvite(
+        self,
+        request,
+        context,
+        invite_service: InviteService = Depends(Provide[Container.invite_service]),
+        auth_service=Depends(Provide[Container.auth_service]),
+        user_repository: UserRepository = Depends(Provide[Container.user_repository]),
+        partner_repository: PartnerRepository = Depends(Provide[Container.partner_repository]),
+        location_service: LocationService = Depends(Provide[Container.location_service]),
+        partner_config_service: PartnerConfigService = Depends(
+            Provide[Container.partner_config_service]
+        ),
+    ):
+        """Wraps InviteService.accept_invite — no acting-caller permission
+        check: the token itself is the authorization, matching CreateUser's
+        public self-serve-signup gate."""
+        try:
+            self.__logger.info("[gRPC]: Attempting to accept an invite")
+            user = await invite_service.accept_invite(
+                token=request.token,
+                name=request.name or None,
+                password=request.password,
+                phone_number=request.phone_number,
+                auth_service=auth_service,
+                user_repository=user_repository,
+                partner_repository=partner_repository,
+                location_service=location_service,
+                partner_config_service=partner_config_service,
+            )
+            return AcceptInviteResponse(
+                user_id=uuid_str(user.id),
+                name=user.name,
+                email=user.email,
+                partner_id=uuid_str(user.partner_id),
+                role_id=uuid_str(user.role_id),
+            )
+        except pydantic.ValidationError as exc:
+            raise GrpcException(details=str(exc), status_code=StatusCode.INVALID_ARGUMENT)
+        except InviteInvalidError as exc:
+            self.__logger.error(f"[gRPC]: Invalid invite token presented. error: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.FAILED_PRECONDITION)
+        except (CountryNotFoundError, StateNotFoundError, CityNotFoundError) as exc:
+            self.__logger.error(f"[gRPC]: Location not found while accepting invite: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.INVALID_ARGUMENT)
+        except _SAIntegrityError as exc:
+            self.__logger.error(f"[gRPC]: Email or phone already exists while accepting invite: {exc}")
+            raise GrpcException(details="User already exists", status_code=StatusCode.ALREADY_EXISTS)
+        except UserCreatedButEmailFailedError as exc:
+            self.__logger.error(f"[gRPC]: User created but credentials email failed: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.FAILED_PRECONDITION)
+        except AuthException as exc:
+            self.__logger.error(f"[gRPC]: Rejected invite acceptance. error: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.FAILED_PRECONDITION)
+        except Exception as exc:
+            self.__logger.error(f"[gRPC]: Error occurred while accepting invite. error: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.INTERNAL)
+
+    @inject
+    async def ListInvites(
+        self,
+        request,
+        context,
+        invite_service: InviteService = Depends(Provide[Container.invite_service]),
+        user_service: UserService = Depends(Provide[Container.console_service]),
+        partner_config_service: PartnerConfigService = Depends(
+            Provide[Container.partner_config_service]
+        ),
+    ):
+        """Wraps InviteService.list_invites. Requires acting_user_id to hold
+        the console:update_user permission."""
+        acting_user_id = parse_uuid(request.acting_user_id, "acting_user_id")
+
+        try:
+            self.__logger.info(f"[gRPC]: Attempting to list invites (acting user: {acting_user_id})")
+            current_user = await require_grpc_permission(
+                acting_user_id=acting_user_id,
+                permission_name="console:update_user",
+                user_service=user_service,
+                partner_config_service=partner_config_service,
+            )
+            invites = await invite_service.list_invites(current_user=current_user)
+            return ListInvitesResponse(
+                invites=[
+                    InviteDetail(
+                        id=uuid_str(i.id),
+                        email=i.email,
+                        name=i.name or "",
+                        role_id=uuid_str(i.role_id),
+                        expires_at=str(i.expires_at),
+                        accepted=i.accepted,
+                    )
+                    for i in invites
+                ]
+            )
+        except GrpcException:
+            raise
+        except Exception as exc:
+            self.__logger.error(f"[gRPC]: Error occurred while listing invites. error: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.INTERNAL)
+
+    @inject
+    async def RevokeInvite(
+        self,
+        request,
+        context,
+        invite_service: InviteService = Depends(Provide[Container.invite_service]),
+        user_service: UserService = Depends(Provide[Container.console_service]),
+        partner_config_service: PartnerConfigService = Depends(
+            Provide[Container.partner_config_service]
+        ),
+    ):
+        """Wraps InviteService.revoke_invite. Requires acting_user_id to hold
+        the console:update_user permission."""
+        acting_user_id = parse_uuid(request.acting_user_id, "acting_user_id")
+        invite_id = parse_uuid(request.invite_id, "invite_id")
+
+        try:
+            self.__logger.info(f"[gRPC]: Attempting to revoke invite: {invite_id} (acting user: {acting_user_id})")
+            current_user = await require_grpc_permission(
+                acting_user_id=acting_user_id,
+                permission_name="console:update_user",
+                user_service=user_service,
+                partner_config_service=partner_config_service,
+            )
+            await invite_service.revoke_invite(current_user=current_user, invite_id=invite_id)
+            return RevokeInviteResponse(message="Invite revoked successfully")
+        except GrpcException:
+            raise
+        except InviteNotFoundError as exc:
+            self.__logger.error(f"[gRPC]: Invite not found: {invite_id}. error: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.NOT_FOUND)
+        except Exception as exc:
+            self.__logger.error(f"[gRPC]: Error occurred while revoking invite: {invite_id}. error: {exc}")
             raise GrpcException(details=str(exc), status_code=StatusCode.INTERNAL)
 

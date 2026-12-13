@@ -1134,3 +1134,238 @@ class TestAuthServiceGRPC:
                 partner_role_service=partner_role_service,
             )
         assert exc.value.status_code == StatusCode.NOT_FOUND
+
+    # --- CreateInvite --------------------------------------------------
+
+    async def test_create_invite_success(self):
+        from types import SimpleNamespace
+
+        acting_user_id = UUID("11111111-1111-1111-1111-111111111111")
+        request = MagicMock()
+        request.acting_user_id = str(acting_user_id)
+        request.email = "invitee@example.com"
+        request.role_id = str(UUID("33333333-3333-3333-3333-333333333333"))
+        request.name = ""
+
+        user_service = AsyncMock()
+        user_service.get_user_details = AsyncMock(return_value={"user_id": acting_user_id})
+        partner_config_service = AsyncMock()
+        partner_config_service.custom_role_permission_check = AsyncMock(return_value=["console:update_user"])
+
+        created_invite = SimpleNamespace(
+            id=UUID("22222222-2222-2222-2222-222222222222"), email="invitee@example.com", expires_at=123
+        )
+        invite_service = AsyncMock()
+        invite_service.create_invite = AsyncMock(return_value=(created_invite, "raw-token"))
+
+        response = await self.auth_service_grpc.CreateInvite(
+            request=request,
+            context=self.context_mock,
+            invite_service=invite_service,
+            user_service=user_service,
+            partner_config_service=partner_config_service,
+        )
+
+        assert response.token == "raw-token"
+        assert response.email == "invitee@example.com"
+        invite_service.create_invite.assert_awaited_once()
+
+    async def test_create_invite_denied_without_permission(self):
+        acting_user_id = UUID("11111111-1111-1111-1111-111111111111")
+        request = MagicMock()
+        request.acting_user_id = str(acting_user_id)
+        request.email = "invitee@example.com"
+        request.role_id = str(UUID("33333333-3333-3333-3333-333333333333"))
+        request.name = ""
+
+        user_service = AsyncMock()
+        user_service.get_user_details = AsyncMock(return_value={"user_id": acting_user_id})
+        partner_config_service = AsyncMock()
+        partner_config_service.custom_role_permission_check = AsyncMock(return_value=[])
+        invite_service = AsyncMock()
+
+        with pytest.raises(GrpcException) as exc:
+            await self.auth_service_grpc.CreateInvite(
+                request=request,
+                context=self.context_mock,
+                invite_service=invite_service,
+                user_service=user_service,
+                partner_config_service=partner_config_service,
+            )
+        assert exc.value.status_code == StatusCode.PERMISSION_DENIED
+        invite_service.create_invite.assert_not_awaited()
+
+    async def test_create_invite_duplicate_pending_is_already_exists(self):
+        from src.components.user_invite.errors import InviteAlreadyPendingError
+
+        acting_user_id = UUID("11111111-1111-1111-1111-111111111111")
+        request = MagicMock()
+        request.acting_user_id = str(acting_user_id)
+        request.email = "invitee@example.com"
+        request.role_id = str(UUID("33333333-3333-3333-3333-333333333333"))
+        request.name = ""
+
+        user_service = AsyncMock()
+        user_service.get_user_details = AsyncMock(return_value={"user_id": acting_user_id})
+        partner_config_service = AsyncMock()
+        partner_config_service.custom_role_permission_check = AsyncMock(return_value=["console:update_user"])
+        invite_service = AsyncMock()
+        invite_service.create_invite = AsyncMock(side_effect=InviteAlreadyPendingError("already pending"))
+
+        with pytest.raises(GrpcException) as exc:
+            await self.auth_service_grpc.CreateInvite(
+                request=request,
+                context=self.context_mock,
+                invite_service=invite_service,
+                user_service=user_service,
+                partner_config_service=partner_config_service,
+            )
+        assert exc.value.status_code == StatusCode.ALREADY_EXISTS
+
+    # --- AcceptInvite --------------------------------------------------
+
+    async def test_accept_invite_success(self):
+        from types import SimpleNamespace
+
+        request = MagicMock()
+        request.token = "raw-token"
+        request.name = ""
+        request.password = "Str0ng!Pass"
+        request.phone_number = "+919988776655"
+
+        created_user = SimpleNamespace(
+            id=UUID("44444444-4444-4444-4444-444444444444"),
+            name="Invitee",
+            email="invitee@example.com",
+            partner_id=UUID("10110110-1101-1011-0110-110110110110"),
+            role_id=UUID("33333333-3333-3333-3333-333333333333"),
+        )
+        invite_service = AsyncMock()
+        invite_service.accept_invite = AsyncMock(return_value=created_user)
+
+        response = await self.auth_service_grpc.AcceptInvite(
+            request=request,
+            context=self.context_mock,
+            invite_service=invite_service,
+            auth_service=AsyncMock(),
+            user_repository=MagicMock(),
+            partner_repository=MagicMock(),
+            location_service=MagicMock(),
+            partner_config_service=AsyncMock(),
+        )
+
+        assert response.email == "invitee@example.com"
+        invite_service.accept_invite.assert_awaited_once()
+
+    async def test_accept_invite_invalid_token_is_failed_precondition(self):
+        from src.components.user_invite.errors import InviteInvalidError
+
+        request = MagicMock()
+        request.token = "bogus"
+        request.name = ""
+        request.password = "Str0ng!Pass"
+        request.phone_number = "+919988776655"
+
+        invite_service = AsyncMock()
+        invite_service.accept_invite = AsyncMock(side_effect=InviteInvalidError("invalid"))
+
+        with pytest.raises(GrpcException) as exc:
+            await self.auth_service_grpc.AcceptInvite(
+                request=request,
+                context=self.context_mock,
+                invite_service=invite_service,
+                auth_service=AsyncMock(),
+                user_repository=MagicMock(),
+                partner_repository=MagicMock(),
+                location_service=MagicMock(),
+                partner_config_service=AsyncMock(),
+            )
+        assert exc.value.status_code == StatusCode.FAILED_PRECONDITION
+
+    # --- ListInvites / RevokeInvite -------------------------------------
+
+    async def test_list_invites_success(self):
+        from types import SimpleNamespace
+
+        acting_user_id = UUID("11111111-1111-1111-1111-111111111111")
+        request = MagicMock()
+        request.acting_user_id = str(acting_user_id)
+
+        user_service = AsyncMock()
+        user_service.get_user_details = AsyncMock(return_value={"user_id": acting_user_id})
+        partner_config_service = AsyncMock()
+        partner_config_service.custom_role_permission_check = AsyncMock(return_value=["console:update_user"])
+
+        pending = SimpleNamespace(
+            id=UUID("22222222-2222-2222-2222-222222222222"),
+            email="invitee@example.com",
+            name=None,
+            role_id=UUID("33333333-3333-3333-3333-333333333333"),
+            expires_at=123,
+            accepted=False,
+        )
+        invite_service = AsyncMock()
+        invite_service.list_invites = AsyncMock(return_value=[pending])
+
+        response = await self.auth_service_grpc.ListInvites(
+            request=request,
+            context=self.context_mock,
+            invite_service=invite_service,
+            user_service=user_service,
+            partner_config_service=partner_config_service,
+        )
+
+        assert len(response.invites) == 1
+        assert response.invites[0].email == "invitee@example.com"
+
+    async def test_revoke_invite_success(self):
+        acting_user_id = UUID("11111111-1111-1111-1111-111111111111")
+        invite_id = UUID("22222222-2222-2222-2222-222222222222")
+        request = MagicMock()
+        request.acting_user_id = str(acting_user_id)
+        request.invite_id = str(invite_id)
+
+        user_service = AsyncMock()
+        user_service.get_user_details = AsyncMock(return_value={"user_id": acting_user_id})
+        partner_config_service = AsyncMock()
+        partner_config_service.custom_role_permission_check = AsyncMock(return_value=["console:update_user"])
+        invite_service = AsyncMock()
+        invite_service.revoke_invite = AsyncMock(return_value=None)
+
+        response = await self.auth_service_grpc.RevokeInvite(
+            request=request,
+            context=self.context_mock,
+            invite_service=invite_service,
+            user_service=user_service,
+            partner_config_service=partner_config_service,
+        )
+
+        assert response.message == "Invite revoked successfully"
+        invite_service.revoke_invite.assert_awaited_once_with(
+            current_user={"user_id": acting_user_id}, invite_id=invite_id
+        )
+
+    async def test_revoke_invite_not_found(self):
+        from src.components.user_invite.errors import InviteNotFoundError
+
+        acting_user_id = UUID("11111111-1111-1111-1111-111111111111")
+        request = MagicMock()
+        request.acting_user_id = str(acting_user_id)
+        request.invite_id = str(UUID("22222222-2222-2222-2222-222222222222"))
+
+        user_service = AsyncMock()
+        user_service.get_user_details = AsyncMock(return_value={"user_id": acting_user_id})
+        partner_config_service = AsyncMock()
+        partner_config_service.custom_role_permission_check = AsyncMock(return_value=["console:update_user"])
+        invite_service = AsyncMock()
+        invite_service.revoke_invite = AsyncMock(side_effect=InviteNotFoundError("not found"))
+
+        with pytest.raises(GrpcException) as exc:
+            await self.auth_service_grpc.RevokeInvite(
+                request=request,
+                context=self.context_mock,
+                invite_service=invite_service,
+                user_service=user_service,
+                partner_config_service=partner_config_service,
+            )
+        assert exc.value.status_code == StatusCode.NOT_FOUND

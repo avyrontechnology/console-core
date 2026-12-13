@@ -59,6 +59,7 @@ from src.components.payment.models import Payment
 from src.components.session_mangement.models import UserSession
 from src.components.user.models import User
 from src.components.user_config.models import UserConfig
+from src.components.user_invite.models import PartnerInvite
 from src.components.user_metadata.models import UserMetadata
 from src.components.wallet.models import Wallet, WalletTransaction
 from src.components.plan.models import Plan
