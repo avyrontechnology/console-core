@@ -176,3 +176,123 @@ class TestUserServiceGRPC:
         self.logger_mock.error.assert_called_once_with(
             "[gRPC]: Error occurred while getting current status for user_ids: [44444444-4444-4444-4444-444444444444]. error: Database failure"
         )
+
+    # --- UpdateUserRole ---------------------------------------------------
+
+    async def test_update_user_role_success(self):
+        acting_user_id = UUID("11111111-1111-1111-1111-111111111111")
+        target_user_id = UUID("22222222-2222-2222-2222-222222222222")
+        role_id = UUID("33333333-3333-3333-3333-333333333333")
+
+        request = MagicMock()
+        request.acting_user_id = str(acting_user_id)
+        request.user_id = str(target_user_id)
+        request.role_id = str(role_id)
+
+        self.user_service_mock.get_user_details.return_value = {"user_id": acting_user_id}
+        partner_config_service = AsyncMock()
+        partner_config_service.custom_role_permission_check.return_value = ["console:update_user"]
+
+        updated_user = SimpleNamespace(id=target_user_id, role_id=role_id)
+        self.user_service_mock.update_user = AsyncMock(return_value=updated_user)
+
+        response = await self.grpc_service.UpdateUserRole(
+            request=request,
+            context=self.context_mock,
+            user_service=self.user_service_mock,
+            partner_config_service=partner_config_service,
+        )
+
+        assert response.user_id == str(target_user_id)
+        assert response.role_id == str(role_id)
+        self.user_service_mock.update_user.assert_awaited_once()
+
+    async def test_update_user_role_denied_without_permission(self):
+        acting_user_id = UUID("11111111-1111-1111-1111-111111111111")
+        request = MagicMock()
+        request.acting_user_id = str(acting_user_id)
+        request.user_id = str(UUID("22222222-2222-2222-2222-222222222222"))
+        request.role_id = str(UUID("33333333-3333-3333-3333-333333333333"))
+
+        self.user_service_mock.get_user_details.return_value = {"user_id": acting_user_id}
+        partner_config_service = AsyncMock()
+        partner_config_service.custom_role_permission_check.return_value = []
+
+        with pytest.raises(GrpcException) as exc:
+            await self.grpc_service.UpdateUserRole(
+                request=request,
+                context=self.context_mock,
+                user_service=self.user_service_mock,
+                partner_config_service=partner_config_service,
+            )
+        assert exc.value.status_code == StatusCode.PERMISSION_DENIED
+        self.user_service_mock.update_user.assert_not_awaited()
+
+    # --- DeleteUser ---------------------------------------------------
+
+    async def test_delete_user_success(self):
+        acting_user_id = UUID("11111111-1111-1111-1111-111111111111")
+        target_user_id = UUID("22222222-2222-2222-2222-222222222222")
+
+        request = MagicMock()
+        request.acting_user_id = str(acting_user_id)
+        request.user_id = str(target_user_id)
+
+        self.user_service_mock.get_user_details.return_value = {"user_id": acting_user_id}
+        partner_config_service = AsyncMock()
+        partner_config_service.custom_role_permission_check.return_value = ["console:delete_user"]
+        self.user_service_mock.delete_user_by_id = AsyncMock(return_value=None)
+
+        response = await self.grpc_service.DeleteUser(
+            request=request,
+            context=self.context_mock,
+            user_service=self.user_service_mock,
+            partner_config_service=partner_config_service,
+        )
+
+        assert response.message == "User deleted successfully"
+        self.user_service_mock.delete_user_by_id.assert_awaited_once_with(request=None, user_id=target_user_id)
+
+    async def test_delete_user_denied_without_permission(self):
+        acting_user_id = UUID("11111111-1111-1111-1111-111111111111")
+        request = MagicMock()
+        request.acting_user_id = str(acting_user_id)
+        request.user_id = str(UUID("22222222-2222-2222-2222-222222222222"))
+
+        self.user_service_mock.get_user_details.return_value = {"user_id": acting_user_id}
+        partner_config_service = AsyncMock()
+        partner_config_service.custom_role_permission_check.return_value = []
+
+        with pytest.raises(GrpcException) as exc:
+            await self.grpc_service.DeleteUser(
+                request=request,
+                context=self.context_mock,
+                user_service=self.user_service_mock,
+                partner_config_service=partner_config_service,
+            )
+        assert exc.value.status_code == StatusCode.PERMISSION_DENIED
+        self.user_service_mock.delete_user_by_id.assert_not_awaited()
+
+    async def test_delete_user_has_child_users_is_failed_precondition(self):
+        from src.exceptions import UserException
+
+        acting_user_id = UUID("11111111-1111-1111-1111-111111111111")
+        request = MagicMock()
+        request.acting_user_id = str(acting_user_id)
+        request.user_id = str(UUID("22222222-2222-2222-2222-222222222222"))
+
+        self.user_service_mock.get_user_details.return_value = {"user_id": acting_user_id}
+        partner_config_service = AsyncMock()
+        partner_config_service.custom_role_permission_check.return_value = ["console:delete_user"]
+        self.user_service_mock.delete_user_by_id = AsyncMock(
+            side_effect=UserException("User has associated child users")
+        )
+
+        with pytest.raises(GrpcException) as exc:
+            await self.grpc_service.DeleteUser(
+                request=request,
+                context=self.context_mock,
+                user_service=self.user_service_mock,
+                partner_config_service=partner_config_service,
+            )
+        assert exc.value.status_code == StatusCode.FAILED_PRECONDITION

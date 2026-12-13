@@ -49,6 +49,7 @@ from src.pub.auth_pb2 import (
     ChildHierarchy,
     CityDetail,
     CountryDetail,
+    CreateUserResponse,
     GetAllRolesResponse,
     GetCitiesByIdsResponse,
     GetCitiesByNamesResponse,
@@ -57,6 +58,7 @@ from src.pub.auth_pb2 import (
     GetPartnerApiKeyResponse,
     GetPartnerDetailsResponse,
     GetPartnerMetaDataDetailsResponse,
+    GetPartnerRolesResponse,
     GetServiceBoardUserDetailsResponse,
     GetStatesByIdsResponse,
     GetStatesByNamesResponse,
@@ -72,6 +74,7 @@ from src.pub.auth_pb2 import (
     ListPartnersResponse,
     ParentUser,
     PartnerSummary,
+    ResetPasswordRpcResponse,
     RoleDetail,
     StateDetail,
     UserDetail,
@@ -81,6 +84,19 @@ from src.pub.auth_pb2 import (
     ValidateTokenResponse,
 )
 from src.pub.auth_pb2_grpc import AuthServiceServicer
+from src.components.auth.error import UserCreatedButEmailFailedError
+from src.components.auth.schema import ResetPasswordRequest, UserData
+from src.components.common.constants import CurrentUserMap
+from src.components.location.errors import CityNotFoundError, CountryNotFoundError, StateNotFoundError
+from src.components.location.services import LocationService
+from src.components.partner.repositories import PartnerRepository
+from src.components.partner_role.error import PartnerRoleException
+from src.components.partner_role.service import PartnerRoleService
+from src.components.rbac.grpc_permission import require_grpc_permission
+from src.components.user.repositories import UserRepository
+from src.exceptions import AuthException
+from sqlalchemy.exc import IntegrityError as _SAIntegrityError
+import pydantic
 
 SECRET_KEY = ENV.SECRET_KEY
 ALGORITHM = ENV.ALGORITHM
@@ -1552,4 +1568,156 @@ class AuthServiceGRPC(AuthServiceServicer):
         except Exception as exc:
             self.__logger.error("GetAllRoles unexpected error: {}".format(exc))
             await context.abort(StatusCode.INTERNAL, "Internal error fetching roles")
+
+    @inject
+    async def CreateUser(
+        self,
+        request,
+        context,
+        auth_service=Depends(Provide[Container.auth_service]),
+        user_repository: UserRepository = Depends(Provide[Container.user_repository]),
+        partner_repository: PartnerRepository = Depends(Provide[Container.partner_repository]),
+        location_service: LocationService = Depends(Provide[Container.location_service]),
+        partner_config_service: PartnerConfigService = Depends(
+            Provide[Container.partner_config_service]
+        ),
+    ):
+        """Wraps AuthService.sing_up — same public self-serve-signup
+        semantics as the HTTP /do_signup route: no acting-caller permission
+        check, matching that route's own gate (or lack of one)."""
+        try:
+            user_data = UserData(
+                name=request.name,
+                email=request.email,
+                phone_number=request.phone_number,
+                password=request.password,
+                partner_id=parse_uuid(request.partner_id, "partner_id"),
+                role_id=parse_uuid_or_none(request.role_id, "role_id"),
+                parent_id=parse_uuid_or_none(request.parent_id, "parent_id"),
+            )
+        except pydantic.ValidationError as exc:
+            raise GrpcException(details=str(exc), status_code=StatusCode.INVALID_ARGUMENT)
+
+        try:
+            self.__logger.info(f"[gRPC]: Attempting to create user with email: {request.email}")
+            user = await auth_service.sing_up(
+                user_data,
+                services=None,
+                user_repository=user_repository,
+                partner_repository=partner_repository,
+                location_service=location_service,
+                partner_config_service=partner_config_service,
+            )
+            return CreateUserResponse(
+                user_id=uuid_str(user.id),
+                name=user.name,
+                email=user.email,
+                partner_id=uuid_str(user.partner_id),
+                role_id=uuid_str(user.role_id),
+            )
+        except (CountryNotFoundError, StateNotFoundError, CityNotFoundError) as exc:
+            self.__logger.error(f"[gRPC]: Location not found while creating user: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.INVALID_ARGUMENT)
+        except _SAIntegrityError as exc:
+            self.__logger.error(f"[gRPC]: Email or phone already exists while creating user: {exc}")
+            raise GrpcException(details="User already exists", status_code=StatusCode.ALREADY_EXISTS)
+        except UserCreatedButEmailFailedError as exc:
+            # The user row was already committed by sing_up before this is
+            # raised — matches the HTTP route's own (pre-existing) behavior
+            # of surfacing this as a failure despite the row existing.
+            self.__logger.error(f"[gRPC]: User created but credentials email failed: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.FAILED_PRECONDITION)
+        except AuthException as exc:
+            self.__logger.error(f"[gRPC]: Rejected user creation for email: {request.email}. error: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.FAILED_PRECONDITION)
+        except Exception as exc:
+            self.__logger.error(f"[gRPC]: Error occurred while creating user with email: {request.email}. error: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.INTERNAL)
+
+    @inject
+    async def ResetPassword(
+        self,
+        request,
+        context,
+        auth_service=Depends(Provide[Container.auth_service]),
+        user_service: UserService = Depends(Provide[Container.console_service]),
+        partner_config_service: PartnerConfigService = Depends(
+            Provide[Container.partner_config_service]
+        ),
+        user_session_service=Depends(Provide[Container.user_session_service]),
+    ):
+        """Wraps AuthService.reset_password. Requires acting_user_id to hold
+        the console:reset_password permission, mirroring the HTTP route's
+        @permission_check gate."""
+        acting_user_id = parse_uuid(request.acting_user_id, "acting_user_id")
+
+        try:
+            self.__logger.info(f"[gRPC]: Attempting to reset password for user: {request.email} (acting user: {acting_user_id})")
+            current_user = await require_grpc_permission(
+                acting_user_id=acting_user_id,
+                permission_name="console:reset_password",
+                user_service=user_service,
+                partner_config_service=partner_config_service,
+            )
+            reset_password_request = ResetPasswordRequest(
+                email=request.email,
+                current_password=request.current_password or None,
+                new_password=request.new_password,
+            )
+            message = await auth_service.reset_password(
+                current_user=current_user,
+                reset_password_request=reset_password_request,
+                user_service=user_service,
+                user_session_service=user_session_service,
+            )
+            return ResetPasswordRpcResponse(message=message)
+        except GrpcException:
+            raise
+        except pydantic.ValidationError as exc:
+            raise GrpcException(details=str(exc), status_code=StatusCode.INVALID_ARGUMENT)
+        except AuthException as exc:
+            self.__logger.error(f"[gRPC]: Rejected password reset for user: {request.email}. error: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.FAILED_PRECONDITION)
+        except Exception as exc:
+            self.__logger.error(f"[gRPC]: Error occurred while resetting password for user: {request.email}. error: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.INTERNAL)
+
+    @inject
+    async def GetPartnerRoles(
+        self,
+        request,
+        context,
+        partner_role_service: PartnerRoleService = Depends(
+            Provide[Container.partner_role_service]
+        ),
+    ):
+        """Wraps PartnerRoleService.list_partner_roles — read-only, no
+        acting-caller permission check, matching the other partner-scoped
+        read RPCs (e.g. GetActiveUsersByPartnerId) above."""
+        partner_id = parse_uuid(request.partner_id, "partner_id")
+
+        try:
+            self.__logger.info(f"[gRPC]: Attempting to list roles for partner: {partner_id}")
+            result = await partner_role_service.list_partner_roles(
+                current_user={CurrentUserMap.PARTNER_ID: partner_id}
+            )
+            role_details = [
+                RoleDetail(
+                    id=uuid_str(r.id),
+                    name=r.name,
+                    slug=r.slug,
+                    hierarchy=r.hierarchy,
+                    is_internal=r.is_internal,
+                    is_active=r.is_active,
+                    data_scope=r.data_scope or "",
+                )
+                for r in result.data
+            ]
+            return GetPartnerRolesResponse(message="Success", roles=role_details)
+        except PartnerRoleException as exc:
+            self.__logger.error(f"[gRPC]: Partner not found while listing roles for partner: {partner_id}. error: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.NOT_FOUND)
+        except Exception as exc:
+            self.__logger.error(f"[gRPC]: Error occurred while listing roles for partner: {partner_id}. error: {exc}")
+            raise GrpcException(details=str(exc), status_code=StatusCode.INTERNAL)
 

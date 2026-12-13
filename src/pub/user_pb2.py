@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\nuser.proto\x12\x04user\"H\n\nUserDetail\x12\x0f\n\x07user_id\x18\x01 \x01(\t\x12\r\n\x05\x65mail\x18\x02 \x01(\t\x12\x0c\n\x04name\x18\x03 \x01(\t\x12\x0c\n\x04role\x18\x04 \x01(\t\"[\n\'GetPartnerUserDetailsByHierarchyRequest\x12\x12\n\npartner_id\x18\x01 \x01(\t\x12\x1c\n\x14role_hierarchy_level\x18\x02 \x01(\x03\"S\n(GetPartnerUserDetailsByHierarchyResponse\x12\'\n\rusers_details\x18\x01 \x03(\x0b\x32\x10.user.UserDetail\"A\n\x16UserAvailabilityStatus\x12\x0f\n\x07user_id\x18\x01 \x01(\t\x12\x16\n\x0e\x63urrent_status\x18\x02 \x01(\t\"5\n!GetUsersAvailabilityStatusRequest\x12\x10\n\x08user_ids\x18\x01 \x03(\t\"e\n\"GetUsersAvailabilityStatusResponse\x12?\n\x19users_availability_status\x18\x01 \x03(\x0b\x32\x1c.user.UserAvailabilityStatus2\x82\x02\n\x0bUserService\x12\x81\x01\n GetPartnerUserDetailsByHierarchy\x12-.user.GetPartnerUserDetailsByHierarchyRequest\x1a..user.GetPartnerUserDetailsByHierarchyResponse\x12o\n\x1aGetUsersAvailabilityStatus\x12\'.user.GetUsersAvailabilityStatusRequest\x1a(.user.GetUsersAvailabilityStatusResponseb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\nuser.proto\x12\x04user\"H\n\nUserDetail\x12\x0f\n\x07user_id\x18\x01 \x01(\t\x12\r\n\x05\x65mail\x18\x02 \x01(\t\x12\x0c\n\x04name\x18\x03 \x01(\t\x12\x0c\n\x04role\x18\x04 \x01(\t\"[\n\'GetPartnerUserDetailsByHierarchyRequest\x12\x12\n\npartner_id\x18\x01 \x01(\t\x12\x1c\n\x14role_hierarchy_level\x18\x02 \x01(\x03\"S\n(GetPartnerUserDetailsByHierarchyResponse\x12\'\n\rusers_details\x18\x01 \x03(\x0b\x32\x10.user.UserDetail\"A\n\x16UserAvailabilityStatus\x12\x0f\n\x07user_id\x18\x01 \x01(\t\x12\x16\n\x0e\x63urrent_status\x18\x02 \x01(\t\"5\n!GetUsersAvailabilityStatusRequest\x12\x10\n\x08user_ids\x18\x01 \x03(\t\"e\n\"GetUsersAvailabilityStatusResponse\x12?\n\x19users_availability_status\x18\x01 \x03(\x0b\x32\x1c.user.UserAvailabilityStatus\"Q\n\x15UpdateUserRoleRequest\x12\x16\n\x0e\x61\x63ting_user_id\x18\x01 \x01(\t\x12\x0f\n\x07user_id\x18\x02 \x01(\t\x12\x0f\n\x07role_id\x18\x03 \x01(\t\"K\n\x16UpdateUserRoleResponse\x12\x0f\n\x07user_id\x18\x01 \x01(\t\x12\x0f\n\x07role_id\x18\x02 \x01(\t\x12\x0f\n\x07message\x18\x03 \x01(\t\"<\n\x11\x44\x65leteUserRequest\x12\x16\n\x0e\x61\x63ting_user_id\x18\x01 \x01(\t\x12\x0f\n\x07user_id\x18\x02 \x01(\t\"%\n\x12\x44\x65leteUserResponse\x12\x0f\n\x07message\x18\x01 \x01(\t2\x90\x03\n\x0bUserService\x12\x81\x01\n GetPartnerUserDetailsByHierarchy\x12-.user.GetPartnerUserDetailsByHierarchyRequest\x1a..user.GetPartnerUserDetailsByHierarchyResponse\x12o\n\x1aGetUsersAvailabilityStatus\x12\'.user.GetUsersAvailabilityStatusRequest\x1a(.user.GetUsersAvailabilityStatusResponse\x12K\n\x0eUpdateUserRole\x12\x1b.user.UpdateUserRoleRequest\x1a\x1c.user.UpdateUserRoleResponse\x12?\n\nDeleteUser\x12\x17.user.DeleteUserRequest\x1a\x18.user.DeleteUserResponseb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -43,6 +43,14 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_GETUSERSAVAILABILITYSTATUSREQUEST']._serialized_end=392
   _globals['_GETUSERSAVAILABILITYSTATUSRESPONSE']._serialized_start=394
   _globals['_GETUSERSAVAILABILITYSTATUSRESPONSE']._serialized_end=495
-  _globals['_USERSERVICE']._serialized_start=498
-  _globals['_USERSERVICE']._serialized_end=756
+  _globals['_UPDATEUSERROLEREQUEST']._serialized_start=497
+  _globals['_UPDATEUSERROLEREQUEST']._serialized_end=578
+  _globals['_UPDATEUSERROLERESPONSE']._serialized_start=580
+  _globals['_UPDATEUSERROLERESPONSE']._serialized_end=655
+  _globals['_DELETEUSERREQUEST']._serialized_start=657
+  _globals['_DELETEUSERREQUEST']._serialized_end=717
+  _globals['_DELETEUSERRESPONSE']._serialized_start=719
+  _globals['_DELETEUSERRESPONSE']._serialized_end=756
+  _globals['_USERSERVICE']._serialized_start=759
+  _globals['_USERSERVICE']._serialized_end=1159
 # @@protoc_insertion_point(module_scope)

@@ -45,6 +45,16 @@ class UserServiceStub(object):
                 request_serializer=user__pb2.GetUsersAvailabilityStatusRequest.SerializeToString,
                 response_deserializer=user__pb2.GetUsersAvailabilityStatusResponse.FromString,
                 _registered_method=True)
+        self.UpdateUserRole = channel.unary_unary(
+                '/user.UserService/UpdateUserRole',
+                request_serializer=user__pb2.UpdateUserRoleRequest.SerializeToString,
+                response_deserializer=user__pb2.UpdateUserRoleResponse.FromString,
+                _registered_method=True)
+        self.DeleteUser = channel.unary_unary(
+                '/user.UserService/DeleteUser',
+                request_serializer=user__pb2.DeleteUserRequest.SerializeToString,
+                response_deserializer=user__pb2.DeleteUserResponse.FromString,
+                _registered_method=True)
 
 
 class UserServiceServicer(object):
@@ -65,6 +75,24 @@ class UserServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def UpdateUserRole(self, request, context):
+        """RPC to change a user's role. Wraps UserService.update_user, scoped to
+        just the role_id field. Requires acting_user_id to hold the
+        console:update_user permission, mirroring the HTTP route's gate.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DeleteUser(self, request, context):
+        """RPC to delete (soft-delete) a user. Wraps UserService.delete_user_by_id.
+        Requires acting_user_id to hold the console:delete_user permission,
+        mirroring the HTTP route's gate.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_UserServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -77,6 +105,16 @@ def add_UserServiceServicer_to_server(servicer, server):
                     servicer.GetUsersAvailabilityStatus,
                     request_deserializer=user__pb2.GetUsersAvailabilityStatusRequest.FromString,
                     response_serializer=user__pb2.GetUsersAvailabilityStatusResponse.SerializeToString,
+            ),
+            'UpdateUserRole': grpc.unary_unary_rpc_method_handler(
+                    servicer.UpdateUserRole,
+                    request_deserializer=user__pb2.UpdateUserRoleRequest.FromString,
+                    response_serializer=user__pb2.UpdateUserRoleResponse.SerializeToString,
+            ),
+            'DeleteUser': grpc.unary_unary_rpc_method_handler(
+                    servicer.DeleteUser,
+                    request_deserializer=user__pb2.DeleteUserRequest.FromString,
+                    response_serializer=user__pb2.DeleteUserResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -134,6 +172,60 @@ class UserService(object):
             '/user.UserService/GetUsersAvailabilityStatus',
             user__pb2.GetUsersAvailabilityStatusRequest.SerializeToString,
             user__pb2.GetUsersAvailabilityStatusResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def UpdateUserRole(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/user.UserService/UpdateUserRole',
+            user__pb2.UpdateUserRoleRequest.SerializeToString,
+            user__pb2.UpdateUserRoleResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DeleteUser(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/user.UserService/DeleteUser',
+            user__pb2.DeleteUserRequest.SerializeToString,
+            user__pb2.DeleteUserResponse.FromString,
             options,
             channel_credentials,
             insecure,

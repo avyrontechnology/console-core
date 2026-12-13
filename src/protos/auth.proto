@@ -69,6 +69,21 @@ service AuthService {
     rpc GetCitiesByNames    (GetCitiesByNamesRequest)    returns (GetCitiesByNamesResponse);
     rpc GetAllRoles (GetAllRolesRequest) returns (GetAllRolesResponse);
 
+    // RPC to create a new console-core user. Wraps AuthService.sing_up —
+    // same public self-serve-signup semantics as the HTTP /do_signup route
+    // (no acting-caller permission check, matching that route's own gate).
+    rpc CreateUser (CreateUserRequest) returns (CreateUserResponse);
+
+    // RPC to reset a user's password. Wraps AuthService.reset_password.
+    // Requires acting_user_id to hold the console:reset_password
+    // permission, mirroring the HTTP route's @permission_check gate.
+    rpc ResetPassword (ResetPasswordRpcRequest) returns (ResetPasswordRpcResponse);
+
+    // RPC to list a partner's own role catalog (for a role picker). Wraps
+    // PartnerRoleService.list_partner_roles — read-only, no acting-caller
+    // permission check, matching the other partner-scoped read RPCs above.
+    rpc GetPartnerRoles (GetPartnerRolesRequest) returns (GetPartnerRolesResponse);
+
 }
 
 //  service for get partner meta data definitions
@@ -587,6 +602,44 @@ message RoleDetail {
 
 // Response containing all active roles.
 message GetAllRolesResponse {
+    string              message = 1;
+    repeated RoleDetail roles   = 2;
+}
+
+message CreateUserRequest {
+    string name = 1;
+    string email = 2;
+    string phone_number = 3;
+    string password = 4;
+    string partner_id = 5;
+    string role_id = 6;    // optional
+    string parent_id = 7;  // optional
+}
+
+message CreateUserResponse {
+    string user_id = 1;
+    string name = 2;
+    string email = 3;
+    string partner_id = 4;
+    string role_id = 5;
+}
+
+message ResetPasswordRpcRequest {
+    string acting_user_id = 1;    // the caller performing the reset
+    string email = 2;             // whose password is being reset
+    string current_password = 3;  // required for a non-admin resetting their own password
+    string new_password = 4;
+}
+
+message ResetPasswordRpcResponse {
+    string message = 1;
+}
+
+message GetPartnerRolesRequest {
+    string partner_id = 1;
+}
+
+message GetPartnerRolesResponse {
     string              message = 1;
     repeated RoleDetail roles   = 2;
 }

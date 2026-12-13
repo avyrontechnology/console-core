@@ -912,3 +912,225 @@ class TestAuthServiceGRPC:
                 request=request, context=self.context_mock, auth_service=auth_service
             )
         assert exc.value.status_code == StatusCode.UNAUTHENTICATED
+
+    # --- CreateUser ---------------------------------------------------
+
+    async def test_create_user_success(self):
+        from types import SimpleNamespace
+
+        partner_id = UUID("10110110-1101-1011-0110-110110110110")
+        role_id = UUID("22222222-2222-2222-2222-222222222222")
+        request = MagicMock()
+        request.name = "Alice"
+        request.email = "alice@example.com"
+        request.phone_number = "+919988776655"
+        request.password = "Str0ng!Pass"
+        request.partner_id = str(partner_id)
+        request.role_id = str(role_id)
+        request.parent_id = ""
+
+        created_user = SimpleNamespace(
+            id=UUID("33333333-3333-3333-3333-333333333333"),
+            name="Alice",
+            email="alice@example.com",
+            partner_id=partner_id,
+            role_id=role_id,
+        )
+        auth_service = AsyncMock()
+        auth_service.sing_up = AsyncMock(return_value=created_user)
+
+        response = await self.auth_service_grpc.CreateUser(
+            request=request,
+            context=self.context_mock,
+            auth_service=auth_service,
+            user_repository=MagicMock(),
+            partner_repository=MagicMock(),
+            location_service=MagicMock(),
+            partner_config_service=AsyncMock(),
+        )
+
+        assert response.email == "alice@example.com"
+        assert response.partner_id == str(partner_id)
+        assert response.role_id == str(role_id)
+        auth_service.sing_up.assert_awaited_once()
+
+    async def test_create_user_invalid_email_is_invalid_argument(self):
+        request = MagicMock()
+        request.name = "Alice"
+        request.email = "not-an-email"
+        request.phone_number = "+919988776655"
+        request.password = "Str0ng!Pass"
+        request.partner_id = str(UUID("10110110-1101-1011-0110-110110110110"))
+        request.role_id = ""
+        request.parent_id = ""
+
+        with pytest.raises(GrpcException) as exc:
+            await self.auth_service_grpc.CreateUser(
+                request=request,
+                context=self.context_mock,
+                auth_service=AsyncMock(),
+                user_repository=MagicMock(),
+                partner_repository=MagicMock(),
+                location_service=MagicMock(),
+                partner_config_service=AsyncMock(),
+            )
+        assert exc.value.status_code == StatusCode.INVALID_ARGUMENT
+
+    async def test_create_user_business_rule_rejection_is_failed_precondition(self):
+        from src.exceptions import AuthException
+
+        request = MagicMock()
+        request.name = "Alice"
+        request.email = "alice@example.com"
+        request.phone_number = "+919988776655"
+        request.password = "Str0ng!Pass"
+        request.partner_id = str(UUID("10110110-1101-1011-0110-110110110110"))
+        request.role_id = ""
+        request.parent_id = ""
+
+        auth_service = AsyncMock()
+        auth_service.sing_up = AsyncMock(side_effect=AuthException("Admin already exists for this partner"))
+
+        with pytest.raises(GrpcException) as exc:
+            await self.auth_service_grpc.CreateUser(
+                request=request,
+                context=self.context_mock,
+                auth_service=auth_service,
+                user_repository=MagicMock(),
+                partner_repository=MagicMock(),
+                location_service=MagicMock(),
+                partner_config_service=AsyncMock(),
+            )
+        assert exc.value.status_code == StatusCode.FAILED_PRECONDITION
+
+    # --- ResetPassword --------------------------------------------------
+
+    async def test_reset_password_success(self):
+        from types import SimpleNamespace
+
+        acting_user_id = UUID("44444444-4444-4444-4444-444444444444")
+        request = MagicMock()
+        request.acting_user_id = str(acting_user_id)
+        request.email = "target@example.com"
+        request.current_password = ""
+        request.new_password = "NewStr0ng!Pass"
+
+        user_service = AsyncMock()
+        user_service.get_user_details = AsyncMock(
+            return_value={"user_id": acting_user_id, "partner_id": UUID("10110110-1101-1011-0110-110110110110")}
+        )
+        partner_config_service = AsyncMock()
+        partner_config_service.custom_role_permission_check = AsyncMock(
+            return_value=["console:reset_password"]
+        )
+        auth_service = AsyncMock()
+        auth_service.reset_password = AsyncMock(return_value="Password reset successfully")
+
+        response = await self.auth_service_grpc.ResetPassword(
+            request=request,
+            context=self.context_mock,
+            auth_service=auth_service,
+            user_service=user_service,
+            partner_config_service=partner_config_service,
+            user_session_service=AsyncMock(),
+        )
+
+        assert response.message == "Password reset successfully"
+        auth_service.reset_password.assert_awaited_once()
+
+    async def test_reset_password_denied_without_permission(self):
+        acting_user_id = UUID("44444444-4444-4444-4444-444444444444")
+        request = MagicMock()
+        request.acting_user_id = str(acting_user_id)
+        request.email = "target@example.com"
+        request.current_password = ""
+        request.new_password = "NewStr0ng!Pass"
+
+        user_service = AsyncMock()
+        user_service.get_user_details = AsyncMock(return_value={"user_id": acting_user_id})
+        partner_config_service = AsyncMock()
+        partner_config_service.custom_role_permission_check = AsyncMock(return_value=[])
+
+        with pytest.raises(GrpcException) as exc:
+            await self.auth_service_grpc.ResetPassword(
+                request=request,
+                context=self.context_mock,
+                auth_service=AsyncMock(),
+                user_service=user_service,
+                partner_config_service=partner_config_service,
+                user_session_service=AsyncMock(),
+            )
+        assert exc.value.status_code == StatusCode.PERMISSION_DENIED
+
+    async def test_reset_password_unknown_acting_user_is_unauthenticated(self):
+        request = MagicMock()
+        request.acting_user_id = str(UUID("44444444-4444-4444-4444-444444444444"))
+        request.email = "target@example.com"
+        request.current_password = ""
+        request.new_password = "NewStr0ng!Pass"
+
+        user_service = AsyncMock()
+        user_service.get_user_details = AsyncMock(return_value=None)
+
+        with pytest.raises(GrpcException) as exc:
+            await self.auth_service_grpc.ResetPassword(
+                request=request,
+                context=self.context_mock,
+                auth_service=AsyncMock(),
+                user_service=user_service,
+                partner_config_service=AsyncMock(),
+                user_session_service=AsyncMock(),
+            )
+        assert exc.value.status_code == StatusCode.UNAUTHENTICATED
+
+    # --- GetPartnerRoles --------------------------------------------------
+
+    async def test_get_partner_roles_success(self):
+        from types import SimpleNamespace
+
+        partner_id = UUID("10110110-1101-1011-0110-110110110110")
+        request = MagicMock()
+        request.partner_id = str(partner_id)
+
+        role = SimpleNamespace(
+            id=UUID("22222222-2222-2222-2222-222222222222"),
+            name="Admin",
+            slug="admin",
+            hierarchy=1,
+            is_internal=False,
+            is_active=True,
+            data_scope="ALL",
+        )
+        partner_role_service = AsyncMock()
+        partner_role_service.list_partner_roles = AsyncMock(
+            return_value=SimpleNamespace(data=[role])
+        )
+
+        response = await self.auth_service_grpc.GetPartnerRoles(
+            request=request,
+            context=self.context_mock,
+            partner_role_service=partner_role_service,
+        )
+
+        assert response.message == "Success"
+        assert len(response.roles) == 1
+        assert response.roles[0].slug == "admin"
+
+    async def test_get_partner_roles_partner_not_found(self):
+        from src.components.partner_role.error import PartnerRoleException
+
+        request = MagicMock()
+        request.partner_id = str(UUID("10110110-1101-1011-0110-110110110110"))
+
+        partner_role_service = AsyncMock()
+        partner_role_service.list_partner_roles = AsyncMock(
+            side_effect=PartnerRoleException("Partner not found")
+        )
+
+        with pytest.raises(GrpcException) as exc:
+            await self.auth_service_grpc.GetPartnerRoles(
+                request=request,
+                context=self.context_mock,
+                partner_role_service=partner_role_service,
+            )
+        assert exc.value.status_code == StatusCode.NOT_FOUND
