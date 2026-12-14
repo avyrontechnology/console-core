@@ -1456,6 +1456,35 @@ class TestUserService:
             "Unexpected error during get users by partner_id: Exception('Unexpected error')"
         )
 
+    async def test_get_users_by_partner_id_success_threads_include_inactive(self):
+        partner_id = UUID("10110110-1101-1011-0110-110110110110")
+        self.partner_repository_mock.get_by_id.return_value = MagicMock()
+        self.user_repository_mock.get_users_by_partner_id.return_value = [{"id": "1"}]
+
+        result = await self.user_service.get_users_by_partner_id(
+            partner_id=partner_id,
+            include_inactive=True,
+            partner_repository=self.partner_repository_mock,
+        )
+
+        assert result == [{"id": "1"}]
+        self.user_repository_mock.get_users_by_partner_id.assert_awaited_once_with(
+            partner_id, True
+        )
+
+    async def test_get_users_by_partner_id_defaults_include_inactive_to_false(self):
+        partner_id = UUID("10110110-1101-1011-0110-110110110110")
+        self.partner_repository_mock.get_by_id.return_value = MagicMock()
+        self.user_repository_mock.get_users_by_partner_id.return_value = []
+
+        await self.user_service.get_users_by_partner_id(
+            partner_id=partner_id, partner_repository=self.partner_repository_mock
+        )
+
+        self.user_repository_mock.get_users_by_partner_id.assert_awaited_once_with(
+            partner_id, False
+        )
+
     async def test_get_users_by_partner_id_not_found(self, user_service):
         partner_repo = AsyncMock()
         partner_repo.get_by_id.side_effect = PartnerNotFoundError("Not found")

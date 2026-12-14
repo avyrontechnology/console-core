@@ -863,11 +863,15 @@ class AuthServiceGRPC(AuthServiceServicer):
     ):
         try:
             partner_id: UUID = parse_uuid(request.partner_id, "partner_id")
+            include_inactive = (
+                request.include_inactive if request.HasField("include_inactive") else False
+            )
             self.__logger.info(
                 "Get All Active User throough RPC for partner ID: {}".format(partner_id)
             )
             users: List[dict] = await console_service.get_users_by_partner_id(
-                partner_id
+                partner_id,
+                include_inactive,
             )
             result = [
                 ActiveUserDetails(
@@ -875,6 +879,7 @@ class AuthServiceGRPC(AuthServiceServicer):
                     name=user.get("name"),
                     email=user.get("email"),
                     phone_number=user.get("phone_number"),
+                    is_active=user.get("is_active"),
                     role=user.get("role"),
                     role_hierarchy=user.get("role_hierarchy"),
                     role_data_scope=user.get("role_data_scope"),

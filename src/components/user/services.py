@@ -459,6 +459,7 @@ class UserService:
     async def get_users_by_partner_id(
         self,
         partner_id: UUID,
+        include_inactive: bool = False,
         partner_repository: PartnerRepository = Depends(Provide["partner_repository"]),
     ) -> List[Dict]:
         try:
@@ -474,6 +475,7 @@ class UserService:
                 )
                 return await self.__repository.get_users_by_partner_id(
                     partner_id,
+                    include_inactive,
                 )
             raise PartnerNotFoundError(partner_id)
         except PartnerNotFoundError as ex:

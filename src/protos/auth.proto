@@ -349,11 +349,13 @@ message ActiveUserDetails {
     string role = 5;
     int64 role_hierarchy = 6;
     string role_data_scope = 7;
+    bool is_active = 8;
 }
 
 //Get user details by partner id request
 message GetUserDetailsByPartnerIdRequest {
     string partner_id = 1;
+    optional bool include_inactive = 2;  // When true, also returns inactive users.
 }
 
 //Get user details by partner id request

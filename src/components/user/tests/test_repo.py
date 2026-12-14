@@ -742,6 +742,7 @@ class TestUserRepository:
                 "name",
                 "email",
                 "phone_number",
+                "is_active",
                 "role_name",
                 "role_hierarchy",
                 "role_data_scope",
@@ -753,6 +754,7 @@ class TestUserRepository:
                 "Alice",
                 "alice@example.com",
                 "+911234567890",
+                True,
                 "Admin",
                 1,
                 "ALL",
@@ -762,6 +764,7 @@ class TestUserRepository:
                 "Bob",
                 "bob@example.com",
                 "+919876543210",
+                True,
                 "Manager",
                 2,
                 "SUBTREE",
@@ -779,6 +782,7 @@ class TestUserRepository:
         assert users[0]["name"] == "Alice"
         assert users[0]["role"] == "Admin"
         assert users[0]["role_data_scope"] == "ALL"
+        assert users[0]["is_active"] is True
         assert users[1]["email"] == "bob@example.com"
         assert users[1]["role_hierarchy"] == 2
         assert users[1]["role_data_scope"] == "SUBTREE"
@@ -786,6 +790,20 @@ class TestUserRepository:
         self.mock_logger.info.assert_called_with(
             f"Attempting to get list of user by partner_id: {partner_id}"
         )
+
+    async def test_get_users_by_partner_id_include_inactive_omits_the_active_filter(self):
+        """`include_inactive=True` drops `User.is_active == True` from the query's WHERE clause."""
+        partner_id = UUID("10110110-1101-1011-0110-110110110110")
+        mock_result = MagicMock()
+        mock_result.all.return_value = []
+        self.session.execute = AsyncMock(return_value=mock_result)
+
+        await self.user_repository.get_users_by_partner_id(partner_id, include_inactive=True)
+
+        executed_stmt = self.session.execute.await_args.args[0]
+        where_clause = str(executed_stmt.whereclause)
+        assert "is_active" not in where_clause
+        assert "partner_id" in where_clause
 
     async def test_get_users_by_partner_id_unexpected_exception(self):
         partner_id= UUID("20220220-2202-2022-0220-220220220220")

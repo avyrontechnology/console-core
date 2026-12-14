@@ -423,7 +423,9 @@ class UserRepository:
                 self.__console_service_logger.error("Database error:{}".format(exec))
                 raise exec
 
-    async def get_users_by_partner_id(self, partner_id: UUID) -> List[dict]:
+    async def get_users_by_partner_id(
+        self, partner_id: UUID, include_inactive: bool = False
+    ) -> List[dict]:
         try:
             async with self.__session_factory() as session:
                 self.__console_service_logger.info(
@@ -434,18 +436,23 @@ class UserRepository:
 
                 role_alias = aliased(Role)
 
+                conditions = [User.partner_id == partner_id]
+                if not include_inactive:
+                    conditions.append(User.is_active == True)
+
                 stmt = (
                     select(
                         User.id,
                         User.name,
                         User.email,
                         User.phone_number,
+                        User.is_active,
                         role_alias.name.label("role_name"),
                         role_alias.hierarchy.label("role_hierarchy"),
                         role_alias.data_scope.label("role_data_scope"),
                     )
                     .select_from(join(User, role_alias, User.role_id == role_alias.id))
-                    .where(User.partner_id == partner_id, User.is_active == True)
+                    .where(*conditions)
                 )
 
                 result = await session.execute(stmt)
@@ -455,6 +462,7 @@ class UserRepository:
                         "name": row.name,
                         "email": row.email,
                         "phone_number": row.phone_number,
+                        "is_active": row.is_active,
                         "role": row.role_name,
                         "role_hierarchy": row.role_hierarchy,
                         "role_data_scope": row.role_data_scope,
