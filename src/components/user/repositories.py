@@ -710,9 +710,12 @@ class UserRepository:
                 self.__console_service_logger.info(
                     "Fetching user by user_id: {}".format(user_id)
                 )
-                query = select(User).where(
-                    User.id == user_id, User.partner_id == partner_id
-                )
+                query = select(User).where(User.id == user_id)
+                # partner_id is None for callers who may look up any
+                # partner's user (Super Admin); everyone else is scoped to
+                # their own partner_id by the caller.
+                if partner_id is not None:
+                    query = query.where(User.partner_id == partner_id)
                 # Inactive users are not returned by default, so callers such as
                 # Lead assignment cannot pick a deactivated user.
                 if not show_inactive_users:

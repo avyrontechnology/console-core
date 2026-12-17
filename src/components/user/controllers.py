@@ -345,12 +345,27 @@ class UserController:
         try:
             current_user: dict = request.state.user
             current_user_partner_id: UUID = current_user.get(CurrentUserMap.PARTNER_ID)
+            current_user_id: UUID = current_user.get(CurrentUserMap.USER_ID)
+            current_user_details = await console_service.get_user_details(
+                current_user_id
+            )
+            current_user_hierarchy: int = current_user_details.get(
+                CurrentUserMap.ROLE_HIERARCHY_LEVEL
+            )
+            # Super Admins can look up a user from any partner (matches
+            # GET /get_users_by_partner, which has no partner restriction at
+            # all); everyone else is limited to their own partner's users.
+            scoped_partner_id = (
+                None
+                if current_user_hierarchy == CurrentUserMap.SUPER_ADMIN_ROLE_HIERARCHY_LEVEL
+                else current_user_partner_id
+            )
             console_service_logger.info(
                 "Attempting to fetch the user by id: {}".format(user_id)
             )
             user: Contrasts.GetUserDetailResponse = (
                 await console_service.get_user_by_user_id(
-                    user_id, current_user_partner_id
+                    user_id, scoped_partner_id
                 )
             )
             return SuccessResponse(data=user)

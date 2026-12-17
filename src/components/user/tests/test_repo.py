@@ -1974,3 +1974,16 @@ class TestUserRepositoryMissingCoverage:
 
         query = self.session.execute.call_args.args[0]
         assert "console_users.is_active IS" not in str(query)
+
+    async def test_get_user_by_user_id_none_partner_skips_partner_filter(self):
+        """partner_id=None means the caller (a Super Admin) may fetch a user
+        from any partner, e.g. GET /user/get_by_id/{id} bypassing the usual
+        same-partner restriction."""
+        result_mock = MagicMock()
+        result_mock.scalars.return_value.first.return_value = MagicMock(is_active=True)
+        self.session.execute = AsyncMock(return_value=result_mock)
+
+        await self.user_repository.get_user_by_user_id(5, None)
+
+        query = self.session.execute.call_args.args[0]
+        assert "console_users.partner_id =" not in str(query)
