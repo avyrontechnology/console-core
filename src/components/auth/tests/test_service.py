@@ -138,7 +138,7 @@ class TestAuthService:
         user_config_service = AsyncMock()
         user_config_service.get_user_configs_by_user_id.return_value = [
             {"key": "is_talko_enabled", "value": False},
-            {"key": "is_obotaai_enabled", "value": False},
+            {"key": "is_obotaai_enabled", "value": True},
             {"key": "is_talko_enabled", "value": False},
         ]
 
@@ -230,7 +230,28 @@ class TestAuthService:
         assert "is_add_number_enabled" not in token_data
         assert token_data[TokenKeys.IS_OBOTAAI_ENABLED] is True
 
-  
+    @pytest.mark.asyncio
+    async def test_get_token_obotaai_disabled_per_user_overrides_partner_enabled(self):
+        """A partner-wide enable must not override a user whose own
+        is_obotaai_enabled config flag was turned off -- the token claim
+        requires both to be true, same as is_talko_enabled."""
+        partner_config_service = AsyncMock()
+        partner_config_service.get_partner_config_by_key.side_effect = (
+            lambda partner_id, key: PartnerConfigResponse(
+                key=key, value=False, partner_id=partner_id
+            )
+        )
+        mocks = self._prepare_get_token_mocks(partner_config_service)
+        # Partner has Obotaai enabled, but this specific user's own flag is off.
+        mocks["user_config_service"].get_user_configs_by_user_id.return_value = [
+            {"key": "is_obotaai_enabled", "value": False},
+        ]
+
+        await self.auth_service.get_token(**mocks)
+
+        token_data = self.auth_utility_mock.create_access_token.call_args.args[0]
+        assert token_data[TokenKeys.IS_OBOTAAI_ENABLED] is False
+
     async def test_sign_up_user_creation_success(self):
         partner_mock = MagicMock(active_license=10)
         self.partner_repository_mock.get_by_id.return_value = partner_mock

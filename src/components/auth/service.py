@@ -108,7 +108,6 @@ class AuthService:
         self.__audit_service: AuditService = audit_service
         self.__user_session_service: UserSessionService = user_session_service
         self.__is_wallet_enabled: bool = True
-        self.__is_obotaai_enabled: bool = False
 
     auth_router = APIRouter()
 
@@ -235,13 +234,6 @@ class AuthService:
                 )
             )
 
-            obotaai_config: PartnerConfigResponse = (
-                await partner_config_service.get_partner_config_by_key(
-                    partner_id=user.partner_id,
-                    key=PartnerConfigEnum.IS_OBOTAAI_ENABLED.value,
-                )
-            )
-
             subscription_mode: PartnerConfigResponse = (
                 await partner_config_service.get_partner_config_by_key(
                     partner_id=user.partner_id,
@@ -249,7 +241,6 @@ class AuthService:
                 )
             )
             self.__is_wallet_enabled = partner_config.value if partner_config else True
-            self.__is_obotaai_enabled = obotaai_config.value if obotaai_config else False
 
             await self.resolve_user_walkthrough_key(user.id, user.partner_id)
 
@@ -1360,7 +1351,10 @@ class AuthService:
                     ),
                     TokenKeys.IS_INTERNAL: user.is_internal,
                     TokenKeys.IS_WALLET_ENABLED: self.__is_wallet_enabled,
-                    TokenKeys.IS_OBOTAAI_ENABLED: self.__is_obotaai_enabled,
+                    TokenKeys.IS_OBOTAAI_ENABLED: (
+                        config_map.get(ServiceKeys.IS_OBOTAAI_ENABLED, False)
+                        and partner_config_map.get(ServiceKeys.IS_OBOTAAI_ENABLED, False)
+                    ),
                     TokenKeys.SUBSCRIPTION_MODE: (
                         subscription_mode.value
                         if subscription_mode
