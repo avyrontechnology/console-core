@@ -296,7 +296,7 @@ class UserNewResponse(BaseModel):
     id: UUID
     name: str
     email: str
-    phone_number: str
+    phone_number: Optional[str] = None
     role: str
     role_hierarchy: int
 
