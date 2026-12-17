@@ -1,0 +1,24 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "console-core-ui",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "/home/vikram-sengar/console-core-ui", "run", "dev"],
+      "port": 3000
+    },
+    {
+      "name": "talko-ui",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "/home/vikram-sengar/talko-ui", "run", "dev"],
+      "port": 3100,
+      "autoPort": true
+    },
+    {
+      "name": "obotaai-ui",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "/home/vikram-sengar/obotaai-ui", "run", "dev"],
+      "port": 3000
+    }
+  ]
+}

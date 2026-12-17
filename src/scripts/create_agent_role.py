@@ -20,8 +20,41 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from sqlalchemy import select  # noqa: E402
 
+# Imported for SQLAlchemy mapper registration side effects only (matches
+# alembic/env.py's import list) -- Role/User relationships reference these
+# classes by name, so they must all be loaded before any query runs.
+from src.components.api_key.models import ApiKey  # noqa: E402, F401
+from src.components.audit_log.models import AuditLog  # noqa: E402, F401
 from src.components.auth.models import Role  # noqa: E402
+from src.components.db_constants.models import (  # noqa: E402, F401
+    Constants,
+    DynamicVariables,
+    GlobalConstants,
+    GlobalDynamicVariables,
+    GlobalMediaConstants,
+    MediaConstants,
+)
 from src.components.default_role_permission.models import DefaultRolePermission  # noqa: E402
+from src.components.entitlement.models import Entitlement  # noqa: E402, F401
+from src.components.grace.models import GracePeriod  # noqa: E402, F401
+from src.components.location.models import Cities, Countries, States  # noqa: E402, F401
+from src.components.notifications.models import (  # noqa: E402, F401
+    NotificationHistory,
+    NotificationSubscription,
+)
+from src.components.order.models import Order  # noqa: E402, F401
+from src.components.partner.models import Partner  # noqa: E402, F401
+from src.components.partner_config.models import PartnerConfig  # noqa: E402, F401
+from src.components.partner_meta_data.models import PartnerMetaData  # noqa: E402, F401
+from src.components.payment.models import Payment  # noqa: E402, F401
+from src.components.plan.models import Plan  # noqa: E402, F401
+from src.components.release_note.models import ReleaseNotes  # noqa: E402, F401
+from src.components.session_mangement.models import UserSession  # noqa: E402, F401
+from src.components.user.models import User  # noqa: E402, F401
+from src.components.user_config.models import UserConfig  # noqa: E402, F401
+from src.components.user_invite.models import PartnerInvite  # noqa: E402, F401
+from src.components.user_metadata.models import UserMetadata  # noqa: E402, F401
+from src.components.wallet.models import Wallet, WalletTransaction  # noqa: E402, F401
 from src.core.db import DatabaseSessionManager  # noqa: E402
 from src.core.environment import ENV  # noqa: E402
 
