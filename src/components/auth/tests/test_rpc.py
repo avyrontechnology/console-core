@@ -880,6 +880,7 @@ class TestAuthServiceGRPC:
                 "email": "admin@x.com",
                 "name": "Admin",
                 "is_active": True,
+                "is_obotaai_enabled": True,
             }
         )
 
@@ -892,6 +893,36 @@ class TestAuthServiceGRPC:
         assert response.partner_id == "10101010-1010-1010-1010-101010101010"
         assert response.role_hierarchy == 1
         assert response.is_active is True
+        assert response.is_obotaai_enabled is True
+
+    async def test_talko_login_forwards_obotaai_disabled(self):
+        """A user whose per-user or partner obotaai flag is off must come
+        back with is_obotaai_enabled=False, not just is_active=True --
+        the two are independent gates."""
+        request = MagicMock()
+        request.credential = "admin@x.com"
+        request.password = "secret"
+
+        auth_service = AsyncMock()
+        auth_service.verify_talko_credentials = AsyncMock(
+            return_value={
+                "user_id": UUID("11111111-1111-1111-1111-111111111111"),
+                "partner_id": UUID("10101010-1010-1010-1010-101010101010"),
+                "role_id": UUID("22222222-2222-2222-2222-222222222222"),
+                "role_hierarchy": 1,
+                "email": "admin@x.com",
+                "name": "Admin",
+                "is_active": True,
+                "is_obotaai_enabled": False,
+            }
+        )
+
+        response = await self.auth_service_grpc.TalkoLogin(
+            request=request, context=self.context_mock, auth_service=auth_service
+        )
+
+        assert response.is_active is True
+        assert response.is_obotaai_enabled is False
 
     async def test_talko_login_bad_credentials_unauthenticated(self):
         from grpc_interceptor.exceptions import GrpcException as GE

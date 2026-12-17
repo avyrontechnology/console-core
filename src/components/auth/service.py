@@ -957,6 +957,12 @@ class AuthService:
         credential: str,
         password: str,
         user_service: UserService = Depends(Provide["console_service"]),
+        user_config_service: UserConfigService = Depends(
+            Provide["user_config_service"]
+        ),
+        partner_config_service: PartnerConfigService = Depends(
+            Provide["partner_config_service"]
+        ),
     ) -> dict:
         """Lightweight credential check for Talko login centralization.
 
@@ -988,6 +994,19 @@ class AuthService:
                     role_hierarchy = role.hierarchy if role else None
                 except Exception:
                     role_hierarchy = None
+            user_config = await user_config_service.get_user_configs_by_user_id(user.id)
+            config_map: dict[str, bool] = self.__extract_config_flags(
+                user_config, [ServiceKeys.IS_OBOTAAI_ENABLED]
+            )
+            partner_config: List[PartnerConfigResponse] = (
+                await partner_config_service.get_partner_configs_by_partner_id(
+                    user.partner_id
+                )
+            )
+            partner_config_map: dict = self._get_partner_config_map(partner_config)
+            is_obotaai_enabled: bool = config_map.get(
+                ServiceKeys.IS_OBOTAAI_ENABLED, False
+            ) and partner_config_map.get(ServiceKeys.IS_OBOTAAI_ENABLED, False)
             return {
                 "user_id": user.id,
                 "partner_id": user.partner_id,
@@ -996,6 +1015,7 @@ class AuthService:
                 "email": user.email,
                 "name": user.name,
                 "is_active": user.is_active,
+                "is_obotaai_enabled": is_obotaai_enabled,
             }
         except AuthException:
             raise

@@ -252,6 +252,70 @@ class TestAuthService:
         token_data = self.auth_utility_mock.create_access_token.call_args.args[0]
         assert token_data[TokenKeys.IS_OBOTAAI_ENABLED] is False
 
+    def _prepare_verify_talko_credentials_mocks(
+        self, *, user_config_value: bool, partner_config_value: bool
+    ):
+        """Shared scaffolding for verify_talko_credentials() tests."""
+        user_mock = MagicMock()
+        user_mock.id = UUID("11111111-1111-1111-1111-111111111111")
+        user_mock.partner_id = UUID("22222222-2222-2222-2222-222222222222")
+        user_mock.role_id = UUID("33333333-3333-3333-3333-333333333333")
+        user_mock.email = "admin@x.com"
+        user_mock.name = "Admin"
+        user_mock.is_active = True
+        user_mock.hashed_password = "hashed"
+
+        user_service = AsyncMock()
+        user_service.get_user_by_field.return_value = user_mock
+
+        self.auth_utility_mock.verify_password = AsyncMock(return_value=True)
+        self.auth_repository_mock.get_role_by_id.return_value = MagicMock(hierarchy=2)
+
+        user_config_service = AsyncMock()
+        user_config_service.get_user_configs_by_user_id.return_value = [
+            {"key": "is_obotaai_enabled", "value": user_config_value},
+        ]
+
+        partner_config_service = AsyncMock()
+        partner_config_service.get_partner_configs_by_partner_id.return_value = [
+            PartnerConfigResponse(
+                key=PartnerConfigEnum.IS_OBOTAAI_ENABLED.value,
+                value=partner_config_value,
+                partner_id=user_mock.partner_id,
+            ),
+        ]
+
+        return dict(
+            credential="admin@x.com",
+            password="secret",
+            user_service=user_service,
+            user_config_service=user_config_service,
+            partner_config_service=partner_config_service,
+        )
+
+    async def test_verify_talko_credentials_obotaai_enabled_for_user_and_partner(self):
+        mocks = self._prepare_verify_talko_credentials_mocks(
+            user_config_value=True, partner_config_value=True
+        )
+
+        profile = await self.auth_service.verify_talko_credentials(**mocks)
+
+        assert profile["is_obotaai_enabled"] is True
+        assert profile["is_active"] is True
+
+    async def test_verify_talko_credentials_obotaai_disabled_per_user_overrides_partner(
+        self,
+    ):
+        """Same AND-logic as get_token(): a partner-wide enable must not
+        override a user whose own is_obotaai_enabled flag is off."""
+        mocks = self._prepare_verify_talko_credentials_mocks(
+            user_config_value=False, partner_config_value=True
+        )
+
+        profile = await self.auth_service.verify_talko_credentials(**mocks)
+
+        assert profile["is_obotaai_enabled"] is False
+
     async def test_sign_up_user_creation_success(self):
         partner_mock = MagicMock(active_license=10)
         self.partner_repository_mock.get_by_id.return_value = partner_mock

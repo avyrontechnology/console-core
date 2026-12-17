@@ -186,6 +186,7 @@ class AuthServiceGRPC(AuthServiceServicer):
                 email=profile["email"] or "",
                 name=profile["name"] or "",
                 is_active=bool(profile["is_active"]),
+                is_obotaai_enabled=bool(profile["is_obotaai_enabled"]),
             )
         except AuthExc as exc:
             raise GrpcException(
