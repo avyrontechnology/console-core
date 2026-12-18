@@ -881,6 +881,7 @@ class TestAuthServiceGRPC:
                 "name": "Admin",
                 "is_active": True,
                 "is_obotaai_enabled": True,
+                "is_talko_enabled": True,
             }
         )
 
@@ -888,6 +889,7 @@ class TestAuthServiceGRPC:
             request=request, context=self.context_mock, auth_service=auth_service
         )
 
+        assert response.is_talko_enabled is True
         assert response.message == "Success"
         assert response.user_id == "11111111-1111-1111-1111-111111111111"
         assert response.partner_id == "10101010-1010-1010-1010-101010101010"
@@ -914,6 +916,7 @@ class TestAuthServiceGRPC:
                 "name": "Admin",
                 "is_active": True,
                 "is_obotaai_enabled": False,
+                "is_talko_enabled": True,
             }
         )
 
