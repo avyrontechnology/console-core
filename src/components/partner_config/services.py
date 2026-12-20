@@ -40,6 +40,7 @@ from src.components.user.repositories import UserRepository
 from src.components.user.services import UserService
 from src.components.user_config.constants import UserConfig
 from src.components.user_config.repositories import UserConfigRepository
+from src.components.wallet.billing import OBOTAAI_BILLING_CONFIG_KEY, CallBillingConfig
 from src.components.wallet.services import WalletService  # noqa: F401 (DI wiring)
 from src.core.environment import ENV
 from src.core.redis import RedisCache
@@ -180,6 +181,46 @@ class PartnerConfigService:
                 )
             )
             raise exec
+
+    async def set_call_billing_config(
+        self,
+        partner_id: UUID,
+        config: CallBillingConfig,
+        current_user: dict,
+        user_service: UserService,
+    ) -> PartnerConfigResponse:
+        """Create/replace a partner's call billing config.
+
+        Platform (internal) users only: a partner must never be able to set the rate
+        it is billed at. Deliberately separate from ``update_partner_config`` so it
+        has none of that path's side effects (session logout, notification reset).
+        """
+        actor_id: UUID = current_user.get(CurrentUserMap.USER_ID)
+        if not await user_service.is_user_internal(actor_id):
+            self.__console_service_logger.warning(
+                "Non-internal user {} tried to set call billing for partner {}".format(
+                    actor_id, partner_id
+                )
+            )
+            raise AuthException(
+                "Only platform users can change call billing configuration."
+            )
+        row: PartnerConfig = await self.__partner_config_repository.upsert_config_value(
+            partner_id, OBOTAAI_BILLING_CONFIG_KEY, config.to_storage(), actor_id
+        )
+        await self.__console_service_cache.clear_pattern(
+            prefix=RedisCache.KeysPrefix.CONSOLE,
+            pattern=[
+                CacheKeys.ALL_PARTNER_CONFIGS.format(partner_id),
+                CacheKeys.PARTNER_CONFIG.format(OBOTAAI_BILLING_CONFIG_KEY, partner_id),
+            ],
+        )
+        self.__console_service_logger.info(
+            "Call billing config set for partner {} by {} (mode={}, currency={})".format(
+                partner_id, actor_id, config.voice_billing_mode.value, config.currency
+            )
+        )
+        return PartnerConfigResponse.model_validate(row)
 
     async def update_partner_config(
         self,

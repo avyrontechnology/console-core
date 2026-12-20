@@ -7,8 +7,11 @@ from src.core.container import Container
 from src.components.common.rpc_uuid import parse_uuid_list, uuid_list_str, uuid_str
 from src.components.wallet.services import WalletService
 from src.pub.partner_wallet_pb2 import (
+    ChargeOutcome,
     GetWalletsByPartnerIdsRequest,
     GetWalletsByPartnerIdsResponse,
+    WalletChargeCallRequest,
+    WalletChargeCallResponse,
     WalletDebitRequest,
     WalletDebitResponse,
     WalletRPCResponse,
@@ -122,5 +125,90 @@ class WalletServiceGRPC(WalletRPCService):
             self.__logger.error(f"[gRPC]: WalletDebit failed: {exc}")
             raise GrpcException(
                 details="Internal server error during wallet debit.",
+                status_code=StatusCode.INTERNAL,
+            )
+
+    @inject
+    async def WalletChargeCall(
+        self,
+        request: WalletChargeCallRequest,
+        context,
+        wallet_service: WalletService = Depends(
+            Provide[Container.wallet_service]
+        ),
+    ):
+        """Server-side priced, idempotent per-call charge.
+
+        Business outcomes (charged / already charged / not connected / zero
+        amount) are returned as a normal response. Failures use a gRPC status
+        plus a stable token at the start of ``details`` that callers can match.
+        """
+        from src.components.common.rpc_uuid import parse_uuid
+        from src.components.wallet.enum import ServiceName
+        from src.components.wallet.errors import (
+            BillingCurrencyMismatchError,
+            BillingNotConfiguredError,
+            InsufficientBalanceError,
+            InvalidChargeInputError,
+            WalletBalanceOverflowError,
+            WalletNotFoundError,
+        )
+
+        try:
+            try:
+                partner_id = parse_uuid(request.partner_id, "partner_id")
+                service_name = ServiceName(request.service_name)
+            except (ValueError, GrpcException) as exc:
+                raise InvalidChargeInputError(
+                    getattr(exc, "details", None) or str(exc)
+                ) from exc
+
+            result = await wallet_service.charge_call(
+                partner_id=partner_id,
+                service_name=service_name,
+                call_id=request.call_id,
+                duration_seconds=request.duration_seconds,
+                description=request.description,
+            )
+            tx_id = result["transaction_id"]
+            return WalletChargeCallResponse(
+                outcome=ChargeOutcome.Value(result["outcome"]),
+                transaction_id=uuid_str(tx_id) if tx_id else "",
+                amount=result["amount"],
+                remaining_balance=result["remaining_balance"],
+                billed_seconds=result["billed_seconds"],
+                billed_minutes=result["billed_minutes"],
+            )
+        except InvalidChargeInputError as exc:
+            raise GrpcException(
+                details="INVALID_ARGUMENT: {}".format(exc),
+                status_code=StatusCode.INVALID_ARGUMENT,
+            )
+        except WalletNotFoundError:
+            raise GrpcException(
+                details="WALLET_NOT_FOUND: wallet not found for partner.",
+                status_code=StatusCode.NOT_FOUND,
+            )
+        except BillingNotConfiguredError:
+            raise GrpcException(
+                details="BILLING_NOT_CONFIGURED: call billing is not configured for partner.",
+                status_code=StatusCode.FAILED_PRECONDITION,
+            )
+        except BillingCurrencyMismatchError as exc:
+            raise GrpcException(
+                details="BILLING_CURRENCY_MISMATCH: {}".format(exc),
+                status_code=StatusCode.FAILED_PRECONDITION,
+            )
+        except (InsufficientBalanceError, WalletBalanceOverflowError) as exc:
+            raise GrpcException(
+                details="INSUFFICIENT_BALANCE: {}".format(exc),
+                status_code=StatusCode.FAILED_PRECONDITION,
+            )
+        except GrpcException:
+            raise
+        except Exception as exc:
+            self.__logger.error(f"[gRPC]: WalletChargeCall failed: {exc}")
+            raise GrpcException(
+                details="INTERNAL: internal server error during call charge.",
                 status_code=StatusCode.INTERNAL,
             )

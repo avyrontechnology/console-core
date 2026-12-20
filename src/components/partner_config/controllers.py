@@ -32,6 +32,8 @@ from src.components.partner_config.schemas import (
 )
 from src.components.partner_config.services import PartnerConfigService
 from src.components.rbac.permission_injector import permission_check
+from src.components.partner.error import PartnerNotFoundError as PartnerEntityNotFoundError
+from src.components.wallet.billing import CallBillingConfig
 from src.components.user.services import UserService
 from src.core.container import Container
 from src.exceptions import (
@@ -235,6 +237,55 @@ class PartnerConfigController:
             )
         except Exception as exec:
             console_service_logger.error("Unexpected error occured: {}".format(exec))
+            return InternalServerErrorResponse()
+
+    @partner_config_router.put(
+        "/partner-configs/{partner_id}/billing", response_model=PartnerConfigResponse
+    )
+    @permission_check("console:upsert_partner_config")
+    @inject
+    async def set_call_billing_config(
+        request: Request,
+        partner_id: UUID,
+        billing_config: CallBillingConfig = Body(
+            ..., description="Call billing rate for this partner (internal users only)."
+        ),
+        console_service_logger: ConsoleServiceLogger = Depends(
+            Provide[Container.console_service_logger]
+        ),
+        partner_config_service: PartnerConfigService = Depends(
+            Provide[Container.partner_config_service]
+        ),
+        partner_service=Depends(Provide[Container.partner_service]),
+        user_svc: UserService = Depends(Provide[Container.console_service]),
+    ):
+        try:
+            current_user: dict = request.state.user
+            # Fail with 401 before revealing whether the partner exists.
+            if not await user_svc.is_user_internal(
+                current_user.get(CurrentUserMap.USER_ID)
+            ):
+                raise AuthException(
+                    "Only platform users can change call billing configuration."
+                )
+            await partner_service.get_partner_by_id(partner_id)
+            saved = await partner_config_service.set_call_billing_config(
+                partner_id, billing_config, current_user, user_svc
+            )
+            return SuccessResponse(data=saved)
+        except AuthException as exc:
+            console_service_logger.error(
+                "Unauthorized call billing update by user {}".format(
+                    current_user.get(CurrentUserMap.USER_ID)
+                )
+            )
+            return UnauthorizedResponse(detail=str(exc))
+        except (PartnerEntityNotFoundError, PartnerNotFoundError):
+            return NotFoundResponse(detail="Partner not found.")
+        except Exception as exc:
+            console_service_logger.error(
+                "Unexpected error setting call billing config: {}".format(exc)
+            )
             return InternalServerErrorResponse()
 
     @partner_config_router.get(

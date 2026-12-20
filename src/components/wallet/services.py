@@ -10,6 +10,7 @@ import io
 from zoneinfo import ZoneInfo
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal
+from sqlalchemy.exc import IntegrityError
 from typing import Any, Dict, Optional
 from dependency_injector.wiring import Provide
 from reportlab.lib.pagesizes import A4, landscape
@@ -27,8 +28,20 @@ from src.components.wallet.enum import (
     TransactionType,
     PartnerTimeZone
 )
+from src.components.wallet.billing import (
+    CALL_DEBIT_UNIQUE_INDEX,
+    OBOTAAI_BILLING_CONFIG_KEY,
+    billed_minutes,
+    normalize_duration,
+    parse_billing_config,
+    price_call,
+    validate_call_id,
+)
 from src.components.wallet.errors import (
+    BillingCurrencyMismatchError,
+    BillingNotConfiguredError,
     InsufficientBalanceError,
+    InvalidChargeInputError,
     WalletAlreadyExistsError,
     WalletNotFoundError,
 )
@@ -43,10 +56,14 @@ class WalletService:
     """Service layer for wallet operations."""
 
     def __init__(
-        self, wallet_repository: WalletRepository, logger: ConsoleServiceLogger
+        self,
+        wallet_repository: WalletRepository,
+        logger: ConsoleServiceLogger,
+        partner_config_repository: Optional[Any] = None,
     ) -> None:
         self.__wallet_repository: WalletRepository = wallet_repository
         self.__logger: ConsoleServiceLogger = logger
+        self.__partner_config_repository = partner_config_repository
 
     async def get_wallet(self, partner_id: UUID) -> Wallet:
         """Retrieve wallet details for the given partner."""
@@ -130,6 +147,27 @@ class WalletService:
             }
         except (WalletNotFoundError, InsufficientBalanceError) as exc:
             raise
+        except IntegrityError as exc:
+            # Concurrent charge of the same call won the race: the unique index
+            # rejected ours. Return the winner instead of failing or double-charging.
+            if CALL_DEBIT_UNIQUE_INDEX not in str(getattr(exc, "orig", exc)):
+                raise
+            existing = await self.__wallet_repository.find_transaction_by_attribute(
+                wallet.id, "call_id", call_id
+            )
+            if existing is None:
+                raise
+            self.__logger.info(
+                "Call {} charged concurrently, returning original transaction {}".format(
+                    call_id, existing.id
+                )
+            )
+            return {
+                "transaction_id": existing.id,
+                "amount": float(existing.amount),
+                "remaining_balance": float(existing.remaining_balance),
+                "already_charged": True,
+            }
         except Exception as exc:
             self.__logger.error(
                 "Unexpected error in debit_call_charge call_id={}: {}".format(
@@ -138,6 +176,131 @@ class WalletService:
             )
             raise
 
+
+    async def charge_call(
+        self,
+        partner_id: UUID,
+        service_name: ServiceName,
+        call_id: str,
+        duration_seconds: Any,
+        description: str = "",
+        actor_id: Optional[UUID] = None,
+    ) -> dict:
+        """Price a connected call from the partner's billing config and debit it,
+        idempotently per ``(wallet, call_id)``.
+
+        Returns ``{outcome, transaction_id, amount, remaining_balance,
+        billed_seconds, billed_minutes}`` where ``outcome`` is one of CHARGED,
+        ALREADY_CHARGED, NOT_CONNECTED, ZERO_AMOUNT. Raises
+        ``InvalidChargeInputError``, ``WalletNotFoundError``,
+        ``BillingNotConfiguredError``, ``BillingCurrencyMismatchError``,
+        ``InsufficientBalanceError``.
+        """
+        try:
+            cid = validate_call_id(call_id)
+            seconds = normalize_duration(duration_seconds)
+        except ValueError as exc:
+            raise InvalidChargeInputError(str(exc)) from exc
+        if not isinstance(service_name, ServiceName):
+            raise InvalidChargeInputError("service_name is not a known service")
+
+        if seconds <= 0:
+            return self.__charge_result("NOT_CONNECTED", None, 0, None, seconds, 0)
+
+        wallet = await self.__wallet_repository.get_wallet_by_partner_id(partner_id)
+        if not wallet:
+            raise WalletNotFoundError(partner_id)
+
+        # Replays are answered from stored data, even if the config changed or
+        # was removed since the original charge.
+        existing = await self.__wallet_repository.find_call_debit(wallet.id, cid)
+        if existing is not None:
+            return self.__already_charged(existing, cid, seconds)
+
+        raw = None
+        if self.__partner_config_repository is not None:
+            raw = await self.__partner_config_repository.get_active_config_value(
+                partner_id, OBOTAAI_BILLING_CONFIG_KEY
+            )
+        config = parse_billing_config(raw)
+        if config is None:
+            raise BillingNotConfiguredError(partner_id)
+        wallet_currency = str(wallet.currency or "").strip().upper()
+        if config.currency != wallet_currency:
+            raise BillingCurrencyMismatchError(config.currency, wallet_currency)
+
+        minutes = billed_minutes(seconds)
+        amount = price_call(config, seconds)
+        if amount <= 0:
+            return self.__charge_result("ZERO_AMOUNT", None, 0, None, seconds, minutes)
+
+        attributes = {
+            "call_id": cid,
+            "billed_seconds": str(seconds),
+            "billed_minutes": str(minutes),
+            "voice_rate": format(config.voice_rate, "f"),
+            "voice_billing_mode": config.voice_billing_mode.value,
+            "source": "charge_call",
+        }
+        text = (description or "").strip()[:200] or "call {} ({} min)".format(cid, minutes)
+        try:
+            updated, transaction, already = await self.__wallet_repository.debit_call_once(
+                partner_id=partner_id,
+                amount=amount,
+                service_name=service_name,
+                call_id=cid,
+                description=text,
+                attributes=attributes,
+                actor_id=actor_id or partner_id,
+            )
+        except IntegrityError as exc:
+            # Backstop: the unique index rejected a concurrent duplicate.
+            if CALL_DEBIT_UNIQUE_INDEX not in str(getattr(exc, "orig", exc)):
+                raise
+            winner = await self.__wallet_repository.find_call_debit(wallet.id, cid)
+            if winner is None:
+                raise
+            return self.__already_charged(winner, cid, seconds)
+
+        if already:
+            return self.__already_charged(transaction, cid, seconds)
+        self.__logger.info(
+            "Charged call {} partner={} amount={} seconds={}".format(
+                cid, partner_id, amount, seconds
+            )
+        )
+        return self.__charge_result(
+            "CHARGED", transaction.id, amount, updated.balance, seconds, minutes
+        )
+
+    def __already_charged(self, transaction: Any, call_id: str, seconds: Decimal) -> dict:
+        attrs = getattr(transaction, "attributes", None) or {}
+        stored = attrs.get("billed_seconds") if isinstance(attrs, dict) else None
+        if stored is not None and str(stored) != str(seconds):
+            self.__logger.warning(
+                "Call {} replayed with different duration (stored={}, got={}); "
+                "keeping the original charge".format(call_id, stored, seconds)
+            )
+        stored_minutes = attrs.get("billed_minutes", 0) if isinstance(attrs, dict) else 0
+        return self.__charge_result(
+            "ALREADY_CHARGED",
+            transaction.id,
+            transaction.amount,
+            transaction.remaining_balance,
+            Decimal(str(stored if stored is not None else seconds)),
+            Decimal(str(stored_minutes)),
+        )
+
+    @staticmethod
+    def __charge_result(outcome, transaction_id, amount, remaining, seconds, minutes) -> dict:
+        return {
+            "outcome": outcome,
+            "transaction_id": transaction_id,
+            "amount": float(amount or 0),
+            "remaining_balance": float(remaining or 0),
+            "billed_seconds": float(seconds),
+            "billed_minutes": float(minutes),
+        }
 
     async def get_wallets_by_partner_ids(
         self,

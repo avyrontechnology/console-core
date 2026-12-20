@@ -490,6 +490,7 @@ class Container(containers.DeclarativeContainer):
         WalletService,
         wallet_repository=wallet_repository,
         logger=console_service_logger,
+        partner_config_repository=partner_config_repository,
     )
 
     api_log_repository = providers.Factory(

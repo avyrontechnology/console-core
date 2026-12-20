@@ -196,6 +196,59 @@ class PartnerConfigRepository:
             )
             raise exec
 
+    async def get_active_config_value(self, partner_id: UUID, key: str):
+        """Raw JSON value of an *active* config row, read straight from the DB
+        (no cache: billing must never price with a stale rate). ``None`` when the
+        row is missing or inactive."""
+        async with self.__session_factory() as session:
+            result = await session.execute(
+                select(PartnerConfig).where(
+                    PartnerConfig.partner_id == partner_id,
+                    PartnerConfig.key == key,
+                    PartnerConfig.is_active == True,  # noqa: E712
+                )
+            )
+            config = result.scalars().first()
+            return config.value if config is not None else None
+
+    async def upsert_config_value(
+        self, partner_id: UUID, key: str, value: dict, actor_id: UUID
+    ) -> PartnerConfig:
+        """Create-or-update one config row, keeping the change history. Safe under
+        a concurrent first insert (unique ``partner_id + key``): the loser updates."""
+        for attempt in (1, 2):
+            async with self.__session_factory() as session:
+                try:
+                    result = await session.execute(
+                        select(PartnerConfig).where(
+                            PartnerConfig.partner_id == partner_id,
+                            PartnerConfig.key == key,
+                        )
+                    )
+                    config = result.scalars().first()
+                    if config is not None:
+                        config.update_history(config.value, value)
+                        config.value = value
+                        config.is_active = True
+                        config.updated_by = actor_id
+                    else:
+                        config = PartnerConfig(
+                            partner_id=partner_id,
+                            key=key,
+                            value=value,
+                            is_active=True,
+                            created_by=actor_id,
+                        )
+                        session.add(config)
+                    await session.commit()
+                    await session.refresh(config)
+                    return config
+                except IntegrityError:
+                    await session.rollback()
+                    if attempt == 2:
+                        raise
+        raise RuntimeError("unreachable")  # pragma: no cover
+
     async def upsert_partner_config(self, current_user: dict, key: str, value: str):
         """Create or Update partner config key."""
 

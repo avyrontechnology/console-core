@@ -468,6 +468,124 @@ class WalletRepository:
             )
             raise
 
+    async def debit_call_once(
+        self,
+        partner_id: UUID,
+        amount: Decimal,
+        service_name: ServiceName,
+        call_id: str,
+        description: Optional[str],
+        attributes: Dict[str, Any],
+        actor_id: UUID,
+    ) -> Tuple[Wallet, WalletTransaction, bool]:
+        """Idempotent per-call debit in ONE transaction under the wallet row lock.
+
+        Locks the wallet row, then looks for an existing DEBIT with this
+        ``call_id`` *inside the same transaction*, so two concurrent charges of
+        one call serialize and the second returns the first. The partial unique
+        index (``uq_console_wallet_txn_debit_call_id``) is the database-level
+        backstop. Returns ``(wallet, transaction, already_charged)``.
+        """
+        try:
+            async with self.__session_factory() as session:
+                async with session.begin():
+                    result = await session.execute(
+                        select(Wallet)
+                        .where(Wallet.partner_id == partner_id)
+                        .with_for_update()
+                    )
+                    wallet = result.scalar_one_or_none()
+                    if not wallet:
+                        raise WalletNotFoundError(partner_id)
+
+                    existing = (
+                        await session.execute(
+                            select(WalletTransaction)
+                            .where(
+                                WalletTransaction.wallet_id == wallet.id,
+                                WalletTransaction.transaction_type
+                                == TransactionType.DEBIT,
+                                text("attributes ->> 'call_id' = :call_id").bindparams(
+                                    call_id=call_id
+                                ),
+                            )
+                            .order_by(WalletTransaction.created_at.asc())
+                            .limit(1)
+                        )
+                    ).scalars().first()
+                    if existing is not None:
+                        self.__logger.info(
+                            "Call {} already charged (transaction {})".format(
+                                call_id, existing.id
+                            )
+                        )
+                        return wallet, existing, True
+
+                    prev_balance = wallet.balance
+                    new_balance, new_frozen = self.__calculate_new_balances(
+                        TransactionType.DEBIT,
+                        prev_balance,
+                        wallet.frozen_balance,
+                        amount,
+                        partner_id,
+                        True,
+                    )
+                    self._validate_post_operation_balance(new_balance, new_frozen)
+
+                    wallet.balance = new_balance
+                    wallet.frozen_balance = new_frozen
+                    wallet.updated_by = actor_id
+                    session.add(wallet)
+
+                    transaction = WalletTransaction(
+                        wallet_id=wallet.id,
+                        transaction_type=TransactionType.DEBIT,
+                        service_name=service_name,
+                        amount=amount,
+                        previous_balance=prev_balance,
+                        remaining_balance=new_balance,
+                        description=description,
+                        attributes=attributes,
+                        created_by=actor_id,
+                        updated_by=actor_id,
+                    )
+                    session.add(transaction)
+                    await session.flush()
+                # commit happened on leaving session.begin()
+                await session.refresh(wallet)
+                await session.refresh(transaction)
+                return wallet, transaction, False
+        except (
+            WalletNotFoundError,
+            InsufficientBalanceError,
+            WalletBalanceOverflowError,
+        ):
+            raise
+        except SQLAlchemyError as exc:
+            self.__logger.error(
+                "Database error in debit_call_once call_id={}: {}".format(call_id, exc)
+            )
+            raise
+
+    async def find_call_debit(
+        self, wallet_id: UUID, call_id: str
+    ) -> Optional[WalletTransaction]:
+        """The DEBIT transaction for ``call_id`` on this wallet, if any."""
+        async with self.__session_factory() as session:
+            result = await session.execute(
+                select(WalletTransaction)
+                .where(
+                    WalletTransaction.wallet_id == wallet_id,
+                    WalletTransaction.transaction_type == TransactionType.DEBIT,
+                    text("attributes ->> 'call_id' = :call_id").bindparams(
+                        call_id=call_id
+                    ),
+                )
+                .order_by(WalletTransaction.created_at.asc())
+                .limit(1)
+            )
+            return result.scalars().first()
+
     def __calculate_new_balances(
         self,
         transaction_type: TransactionType,

@@ -42,3 +42,27 @@ class WalletBalanceOverflowError(Exception):
         self, message: str = "Wallet balance exceeds maximum allowed limit."
     ) -> None:
         super().__init__(message)
+
+
+class BillingNotConfiguredError(Exception):
+    """Partner has no (active, valid) call billing config — never treated as free."""
+
+    def __init__(self, partner_id: UUID) -> None:
+        super().__init__(
+            "Call billing is not configured for partner id: {}".format(partner_id)
+        )
+
+
+class BillingCurrencyMismatchError(Exception):
+    """Billing config currency differs from the wallet currency."""
+
+    def __init__(self, config_currency: str, wallet_currency: str) -> None:
+        super().__init__(
+            "Billing currency {} does not match wallet currency {}".format(
+                config_currency, wallet_currency
+            )
+        )
+
+
+class InvalidChargeInputError(ValueError):
+    """Caller sent an invalid charge request (bad call_id/duration/service)."""
