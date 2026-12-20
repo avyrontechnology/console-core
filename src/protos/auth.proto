@@ -144,6 +144,7 @@ message TalkoLoginResponse {
     string name = 7;
     bool is_active = 8;
     bool is_obotaai_enabled = 9; // per-user AND per-partner flag, same semantics as the login token claim
+    bool is_talko_enabled = 10; // per-user AND per-partner flag; Talko rejects login when false
 }
 
 // The response message for token validation.

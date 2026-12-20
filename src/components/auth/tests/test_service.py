@@ -253,7 +253,12 @@ class TestAuthService:
         assert token_data[TokenKeys.IS_OBOTAAI_ENABLED] is False
 
     def _prepare_verify_talko_credentials_mocks(
-        self, *, user_config_value: bool, partner_config_value: bool
+        self,
+        *,
+        user_config_value: bool,
+        partner_config_value: bool,
+        talko_user_value: bool = True,
+        talko_partner_value: bool = True,
     ):
         """Shared scaffolding for verify_talko_credentials() tests."""
         user_mock = MagicMock()
@@ -274,6 +279,7 @@ class TestAuthService:
         user_config_service = AsyncMock()
         user_config_service.get_user_configs_by_user_id.return_value = [
             {"key": "is_obotaai_enabled", "value": user_config_value},
+            {"key": "is_talko_enabled", "value": talko_user_value},
         ]
 
         partner_config_service = AsyncMock()
@@ -281,6 +287,11 @@ class TestAuthService:
             PartnerConfigResponse(
                 key=PartnerConfigEnum.IS_OBOTAAI_ENABLED.value,
                 value=partner_config_value,
+                partner_id=user_mock.partner_id,
+            ),
+            PartnerConfigResponse(
+                key=PartnerConfigEnum.IS_TALKO_ENABLED.value,
+                value=talko_partner_value,
                 partner_id=user_mock.partner_id,
             ),
         ]
@@ -315,6 +326,48 @@ class TestAuthService:
         profile = await self.auth_service.verify_talko_credentials(**mocks)
 
         assert profile["is_obotaai_enabled"] is False
+
+    async def test_verify_talko_credentials_talko_enabled_for_user_and_partner(self):
+        mocks = self._prepare_verify_talko_credentials_mocks(
+            user_config_value=True, partner_config_value=True
+        )
+
+        profile = await self.auth_service.verify_talko_credentials(**mocks)
+
+        assert profile["is_talko_enabled"] is True
+
+    async def test_verify_talko_credentials_talko_disabled_per_user(self):
+        mocks = self._prepare_verify_talko_credentials_mocks(
+            user_config_value=True,
+            partner_config_value=True,
+            talko_user_value=False,
+        )
+
+        profile = await self.auth_service.verify_talko_credentials(**mocks)
+
+        assert profile["is_talko_enabled"] is False
+
+    async def test_verify_talko_credentials_talko_disabled_per_partner(self):
+        mocks = self._prepare_verify_talko_credentials_mocks(
+            user_config_value=True,
+            partner_config_value=True,
+            talko_partner_value=False,
+        )
+
+        profile = await self.auth_service.verify_talko_credentials(**mocks)
+
+        assert profile["is_talko_enabled"] is False
+
+    async def test_verify_talko_credentials_talko_flag_missing_is_off(self):
+        mocks = self._prepare_verify_talko_credentials_mocks(
+            user_config_value=True, partner_config_value=True
+        )
+        mocks["user_config_service"].get_user_configs_by_user_id.return_value = []
+        mocks["partner_config_service"].get_partner_configs_by_partner_id.return_value = []
+
+        profile = await self.auth_service.verify_talko_credentials(**mocks)
+
+        assert profile["is_talko_enabled"] is False
 
     async def test_sign_up_user_creation_success(self):
         partner_mock = MagicMock(active_license=10)

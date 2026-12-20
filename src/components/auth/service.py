@@ -996,7 +996,8 @@ class AuthService:
                     role_hierarchy = None
             user_config = await user_config_service.get_user_configs_by_user_id(user.id)
             config_map: dict[str, bool] = self.__extract_config_flags(
-                user_config, [ServiceKeys.IS_OBOTAAI_ENABLED]
+                user_config,
+                [ServiceKeys.IS_OBOTAAI_ENABLED, ServiceKeys.IS_TALKO_ENABLED],
             )
             partner_config: List[PartnerConfigResponse] = (
                 await partner_config_service.get_partner_configs_by_partner_id(
@@ -1007,6 +1008,10 @@ class AuthService:
             is_obotaai_enabled: bool = config_map.get(
                 ServiceKeys.IS_OBOTAAI_ENABLED, False
             ) and partner_config_map.get(ServiceKeys.IS_OBOTAAI_ENABLED, False)
+            # Same AND-logic as Obotaai: a missing flag at either level is "off".
+            is_talko_enabled: bool = config_map.get(
+                ServiceKeys.IS_TALKO_ENABLED, False
+            ) and partner_config_map.get(ServiceKeys.IS_TALKO_ENABLED, False)
             return {
                 "user_id": user.id,
                 "partner_id": user.partner_id,
@@ -1016,6 +1021,7 @@ class AuthService:
                 "name": user.name,
                 "is_active": user.is_active,
                 "is_obotaai_enabled": is_obotaai_enabled,
+                "is_talko_enabled": is_talko_enabled,
             }
         except AuthException:
             raise
