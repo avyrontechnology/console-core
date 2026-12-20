@@ -589,3 +589,36 @@ class ApiKeyService:
                 f"Error generating API key during onboarding for partner_id={partner_id}: {str(ex)}"
             )
             raise ex
+
+    async def mirror_engine_key(
+        self,
+        action: str,
+        external_id: str,
+        partner_id: UUID | None = None,
+        name: str | None = None,
+        prefix: str | None = None,
+        scopes: list | None = None,
+        expires_at: int | None = None,
+    ) -> bool:
+        """Record or revoke a view-only mirror of an OtobaAI engine key.
+
+        Returns True on success (for revoke: True only when a mirror existed).
+        """
+        if not external_id:
+            raise ApiKeyException("external_id is required")
+        if action == "upsert":
+            if partner_id is None:
+                raise ApiKeyException("partner_id is required to mirror a key")
+            await self.__api_key_repository.upsert_engine_mirror(
+                external_id=external_id,
+                partner_id=partner_id,
+                description=name,
+                key_prefix=prefix,
+                scopes=scopes,
+                expires_at=expires_at,
+            )
+            return True
+        if action == "revoke":
+            return await self.__api_key_repository.revoke_engine_mirror(external_id)
+        raise ApiKeyException(f"Unknown mirror action: {action}")
+

@@ -50,6 +50,8 @@ class ApiKey(MetaData):
 @event.listens_for(ApiKey, "before_insert")
 def _fill_key_hash(mapper, connection, target):
     """Every creation path gets key_hash/key_prefix without each caller remembering to."""
+    if target.source == "engine":
+        return  # view-only mirror row: no credential of ours to hash
     if target.key is None:
         target.key = secrets.token_hex(32)
     if target.key_hash is None:

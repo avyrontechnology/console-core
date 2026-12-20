@@ -438,3 +438,33 @@ async def test_create_with_audiences_issues_hash_only_key_and_returns_raw_once()
     assert hash_api_key(out.key) == saved["key_hash"]
     assert is_stored_placeholder(saved["stored_key"]) and out.key not in saved["stored_key"]
     assert out.audiences == ["talko"]
+
+
+@pytest.mark.asyncio
+class TestMirrorEngineKey:
+    def _svc(self):
+        from unittest.mock import AsyncMock, MagicMock
+        from src.components.api_key.services import ApiKeyService
+        repo = MagicMock()
+        repo.upsert_engine_mirror = AsyncMock()
+        repo.revoke_engine_mirror = AsyncMock(return_value=True)
+        return ApiKeyService(repo, MagicMock(), MagicMock()), repo
+
+    async def test_upsert_and_revoke_delegate(self):
+        from uuid import uuid4
+        svc, repo = self._svc()
+        assert await svc.mirror_engine_key("upsert", "k1", partner_id=uuid4(), name="n") is True
+        repo.upsert_engine_mirror.assert_awaited_once()
+        assert await svc.mirror_engine_key("revoke", "k1") is True
+        repo.revoke_engine_mirror.assert_awaited_once_with("k1")
+
+    @pytest.mark.parametrize("kw", [
+        {"action": "upsert", "external_id": ""},
+        {"action": "upsert", "external_id": "k1"},       # no partner
+        {"action": "delete", "external_id": "k1"},       # unknown action
+    ])
+    async def test_bad_requests_are_rejected(self, kw):
+        from src.exceptions import ApiKeyException
+        svc, _ = self._svc()
+        with pytest.raises(ApiKeyException):
+            await svc.mirror_engine_key(**kw)

@@ -39,5 +39,22 @@ def stored_key_placeholder(key_hash: str) -> str:
     return f"{_STORED_KEY_MARKER}{key_hash}"
 
 
+ENGINE_MIRROR_MARKER = "engine:"
+
+
 def is_stored_placeholder(value: str) -> bool:
     return value.startswith(_STORED_KEY_MARKER)
+
+
+def engine_mirror_key(external_id: str) -> str:
+    """Natural key of a view-only mirror row for an OtobaAI engine key."""
+    return f"{ENGINE_MIRROR_MARKER}{external_id}"
+
+
+def is_reserved_stored_value(value: str) -> bool:
+    """Values we store in ``key`` that are never a presentable credential.
+
+    A caller must not be able to authenticate by presenting one (e.g. a leaked
+    hash as ``h:<hash>``), so the legacy plaintext lookup refuses them.
+    """
+    return value.startswith((_STORED_KEY_MARKER, ENGINE_MIRROR_MARKER))

@@ -297,3 +297,60 @@ class TestValidateLookup:
     async def test_expiry_is_enforced_for_both_formats(self):
         await self.repo.validate_api_key("legacyhex123")
         assert "expires_at" in self._sql()
+
+
+@pytest.mark.asyncio
+class TestEngineMirrorRepo:
+    @pytest.fixture(autouse=True)
+    def setup_class(self, mock_session_factory, mock_logger):
+        self.repo = ApiKeyRepository(session_factory=mock_session_factory, console_service_logger=mock_logger)
+        self.session = mock_session_factory.return_value.__aenter__.return_value
+        self.session.commit = AsyncMock()
+        self.session.refresh = AsyncMock()
+        self.session.add = MagicMock()
+
+    def _existing(self, row):
+        result = MagicMock()
+        result.scalars.return_value.first.return_value = row
+        self.session.execute = AsyncMock(return_value=result)
+
+    @pytest.mark.parametrize("presented", ["h:" + "a" * 64, "engine:key_123"])
+    async def test_stored_placeholders_can_never_be_presented_as_credentials(self, presented):
+        self.session.execute = AsyncMock()
+        assert await self.repo.validate_api_key(presented) is None
+        self.session.execute.assert_not_called()
+
+    async def test_validation_only_matches_console_issued_rows(self):
+        self._existing(None)
+        await self.repo.validate_api_key("legacyhex123")
+        sql = str(self.session.execute.call_args[0][0].compile(compile_kwargs={"literal_binds": True}))
+        assert "console_api_keys.source = 'console'" in sql
+
+    async def test_upsert_creates_engine_row_without_a_credential(self):
+        self._existing(None)
+        pid = UUID("10101010-1010-1010-1010-101010101010")
+        await self.repo.upsert_engine_mirror("key_1", pid, "relay", "sk_live_ab12", ["calls:read"], None)
+        row = self.session.add.call_args[0][0]
+        assert row.source == "engine" and row.key == "engine:key_1"
+        assert row.key_hash is None and row.is_active is True
+
+    async def test_upsert_updates_existing_mirror_and_reactivates(self):
+        row = ApiKey(key="engine:key_1", source="engine", is_active=False, revoked_at=5)
+        self._existing(row)
+        await self.repo.upsert_engine_mirror("key_1", UUID(int=1), "renamed", "p", ["a"], 9)
+        self.session.add.assert_not_called()
+        assert row.description == "renamed" and row.is_active is True and row.revoked_at is None
+
+    async def test_revoke_marks_mirror_inactive_and_is_idempotent(self):
+        row = ApiKey(key="engine:key_1", source="engine", is_active=True)
+        self._existing(row)
+        assert await self.repo.revoke_engine_mirror("key_1") is True
+        assert row.is_active is False and row.revoked_at
+        self._existing(None)
+        assert await self.repo.revoke_engine_mirror("missing") is False
+
+    def test_listener_skips_hashing_for_engine_rows(self):
+        from src.components.api_key.models import _fill_key_hash
+        row = ApiKey(key="engine:key_1", source="engine")
+        _fill_key_hash(None, None, row)
+        assert row.key_hash is None and row.key_prefix is None
