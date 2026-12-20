@@ -30,7 +30,7 @@ class ApiKeyServiceGRPC(ApiKeyServiceServicer):
             key_details = await api_key_service.validate_api_key(api_key)
 
             if not key_details:
-                self.__logger.warning(f"[gRPC]: Invalid API key: {api_key}")
+                self.__logger.warning(f"[gRPC]: Invalid API key: {api_key[:6]}...")
                 raise GrpcException(
                     details="Invalid or expired API key.",
                     status_code=StatusCode.UNAUTHENTICATED,

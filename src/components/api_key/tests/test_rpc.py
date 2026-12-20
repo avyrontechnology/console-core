@@ -77,7 +77,7 @@ class TestApiKeyServiceGRPC:
         assert exc_info.value.details == "Invalid or expired API key."
 
         self.logger_mock.warning.assert_called_once_with(
-            "[gRPC]: Invalid API key: invalidkey123"
+            "[gRPC]: Invalid API key: invali..."
         )
 
     async def test_validate_api_key_internal_error(self):
