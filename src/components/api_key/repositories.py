@@ -1,11 +1,13 @@
+import time
 from uuid import UUID
 from contextlib import AbstractContextManager
 from typing import Callable, List
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
+from src.components.api_key.hashing import engine_mirror_key, hash_api_key, is_central_key, is_reserved_stored_value
 from src.components.api_key.models import ApiKey
 from src.loggers.console_service_logger import ConsoleServiceLogger
 
@@ -29,6 +31,10 @@ class ApiKeyRepository:
         user_context: dict | None = None,
         expires_at: int | None = None,
         description: str | None = None,
+        audiences: list | None = None,
+        stored_key: str | None = None,
+        key_hash: str | None = None,
+        key_prefix: str | None = None,
     ):
         """
         Generate and insert a new API key for a partner.
@@ -47,7 +53,12 @@ class ApiKeyRepository:
                     user_context=user_context,
                     expires_at=expires_at,
                     description=description,
+                    audiences=audiences,
                 )
+                if stored_key is not None:
+                    api_key.key = stored_key
+                    api_key.key_hash = key_hash
+                    api_key.key_prefix = key_prefix
 
                 session.add(api_key)
                 await session.commit()
@@ -76,9 +87,23 @@ class ApiKeyRepository:
                     f"Validating API key: {key[:10]}..."  # log partially for safety
                 )
 
-                # Fetch the API key and ensure it’s active and not deleted
+                # Fetch the API key and ensure it’s active and not deleted.
+                # New-format keys are looked up by hash only (the raw key is never stored).
+                if is_central_key(key):
+                    match = ApiKey.key_hash == hash_api_key(key)
+                elif is_reserved_stored_value(key):
+                    # Stored placeholders are not credentials; never match them as a raw key.
+                    return None
+                else:
+                    match = ApiKey.key == key
+                now_ms = int(time.time() * 1000)
                 result = await session.execute(
-                    select(ApiKey).where(ApiKey.key == key, ApiKey.is_active == True)
+                    select(ApiKey).where(
+                        match,
+                        ApiKey.source == "console",  # engine mirrors are view-only, never valid here
+                        ApiKey.is_active == True,
+                        or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > now_ms),
+                    )
                 )
                 api_key_obj = result.scalars().first()
 
@@ -105,6 +130,7 @@ class ApiKeyRepository:
                     select(ApiKey).where(
                         ApiKey.partner_id == partner_id,
                         ApiKey.is_active == True,
+                        ApiKey.source == "console",
                     )
                 )
 
@@ -134,7 +160,7 @@ class ApiKeyRepository:
                 # Update query
                 stmt = (
                     update(ApiKey)
-                    .where(ApiKey.partner_id == partner_id, ApiKey.is_active.is_(True))
+                    .where(ApiKey.partner_id == partner_id, ApiKey.is_active.is_(True), ApiKey.source == "console")
                     .values(is_active=False, updated_by=current_user_id)
                     .returning(ApiKey)
                 )
@@ -192,7 +218,7 @@ class ApiKeyRepository:
 
                 stmt = (
                     update(ApiKey)
-                    .where(ApiKey.partner_id == partner_id, ApiKey.is_active.is_(True))
+                    .where(ApiKey.partner_id == partner_id, ApiKey.is_active.is_(True), ApiKey.source == "console")
                     .values(**values)
                     .returning(ApiKey)
                 )
@@ -271,6 +297,8 @@ class ApiKeyRepository:
                         ApiKey.id == key_id,
                         ApiKey.partner_id == partner_id,
                         ApiKey.is_active.is_(True),
+                        # Engine mirrors are view-only: revoking one here would not stop the engine key.
+                        ApiKey.source == "console",
                     )
                     .values(is_active=False, updated_by=current_user_id)
                     .returning(ApiKey)
@@ -334,3 +362,68 @@ class ApiKeyRepository:
             self.__console_service_logger.error(
                 f"Error generating API key for partner_id={partner_id}: {str(ex)}"
             )
+
+    async def upsert_engine_mirror(
+        self,
+        external_id: str,
+        partner_id: UUID,
+        description: str | None,
+        key_prefix: str | None,
+        scopes: list | None,
+        expires_at: int | None,
+    ) -> ApiKey:
+        """Create or update the view-only row mirroring one OtobaAI engine key.
+
+        Keyed on ``engine:<external_id>`` and always ``source="engine"``, so it can
+        never overwrite a console-issued key and is never accepted by validation.
+        """
+        stored = engine_mirror_key(external_id)
+        async with self.__session_factory() as session:
+            existing = (
+                await session.execute(
+                    select(ApiKey).where(ApiKey.key == stored, ApiKey.source == "engine")
+                )
+            ).scalars().first()
+            if existing is not None:
+                existing.description = description
+                existing.key_prefix = key_prefix
+                existing.scopes = scopes
+                existing.expires_at = expires_at
+                existing.is_active = True
+                existing.revoked_at = None
+                row = existing
+            else:
+                row = ApiKey(
+                    key=stored,
+                    key_hash=None,
+                    key_prefix=key_prefix,
+                    partner_id=partner_id,
+                    is_active=True,
+                    source="engine",
+                    description=description,
+                    scopes=scopes,
+                    expires_at=expires_at,
+                )
+                session.add(row)
+            await session.commit()
+            await session.refresh(row)
+            self.__console_service_logger.info(f"Engine key mirror upserted external_id={external_id}")
+            return row
+
+    async def revoke_engine_mirror(self, external_id: str) -> bool:
+        """Mark a mirror row revoked. Returns False if there was none (idempotent)."""
+        stored = engine_mirror_key(external_id)
+        async with self.__session_factory() as session:
+            row = (
+                await session.execute(
+                    select(ApiKey).where(ApiKey.key == stored, ApiKey.source == "engine")
+                )
+            ).scalars().first()
+            if row is None:
+                return False
+            row.is_active = False
+            row.revoked_at = int(time.time() * 1000)
+            await session.commit()
+            self.__console_service_logger.info(f"Engine key mirror revoked external_id={external_id}")
+            return True
+

@@ -3,6 +3,7 @@ from typing import Optional
 
 from src.components.api_key.constants import ApiKeyResponseMessage, ExceptionMessages
 from src.components.api_key.errors import ApiKeyNotFoundError
+from src.components.api_key.hashing import generate_central_key, stored_key_placeholder
 from src.components.api_key.models import ApiKey
 from src.components.api_key.repositories import ApiKeyRepository
 from src.components.api_key.schemas import ApiKeyResponse
@@ -275,6 +276,7 @@ class ApiKeyService:
         user_context: dict | None = None,
         expires_at: int | None = None,
         auth_service: AuthService = None,
+        audiences: list | None = None,
     ) -> ApiKeyResponse:
         """Create a new, additional API key for a partner (multi-key).
 
@@ -304,6 +306,18 @@ class ApiKeyService:
                 f"Creating new API key for partner_id: {partner_id}"
             )
 
+            raw_key = None
+            extra = {}
+            if audiences is not None:
+                # New format: only the hash is stored; the raw key is returned once below.
+                raw_key, key_hash, prefix = generate_central_key()
+                extra = {
+                    "audiences": list(audiences),
+                    "stored_key": stored_key_placeholder(key_hash),
+                    "key_hash": key_hash,
+                    "key_prefix": prefix,
+                }
+
             new_key = await self.__api_key_repository.generate_api_key(
                 partner_id=partner_id,
                 current_user_id=user_id,
@@ -311,13 +325,17 @@ class ApiKeyService:
                 user_context=user_context,
                 expires_at=expires_at,
                 description=description,
+                **extra,
             )
 
             self.__console_service_logger.info(
                 f"API key created successfully for partner_id={partner_id}, key_id={new_key.id}"
             )
 
-            return ApiKeyResponse.model_validate(new_key)
+            response = ApiKeyResponse.model_validate(new_key)
+            if raw_key is not None:
+                response = response.model_copy(update={"key": raw_key})
+            return response
 
         except Exception as ex:
             self.__console_service_logger.error(
@@ -571,3 +589,36 @@ class ApiKeyService:
                 f"Error generating API key during onboarding for partner_id={partner_id}: {str(ex)}"
             )
             raise ex
+
+    async def mirror_engine_key(
+        self,
+        action: str,
+        external_id: str,
+        partner_id: UUID | None = None,
+        name: str | None = None,
+        prefix: str | None = None,
+        scopes: list | None = None,
+        expires_at: int | None = None,
+    ) -> bool:
+        """Record or revoke a view-only mirror of an OtobaAI engine key.
+
+        Returns True on success (for revoke: True only when a mirror existed).
+        """
+        if not external_id:
+            raise ApiKeyException("external_id is required")
+        if action == "upsert":
+            if partner_id is None:
+                raise ApiKeyException("partner_id is required to mirror a key")
+            await self.__api_key_repository.upsert_engine_mirror(
+                external_id=external_id,
+                partner_id=partner_id,
+                description=name,
+                key_prefix=prefix,
+                scopes=scopes,
+                expires_at=expires_at,
+            )
+            return True
+        if action == "revoke":
+            return await self.__api_key_repository.revoke_engine_mirror(external_id)
+        raise ApiKeyException(f"Unknown mirror action: {action}")
+

@@ -1,6 +1,13 @@
 import json
 
-from src.pub.api_key_service_pb2 import ValidateApiKeyRequest, ValidateApiKeyResponse, GetApiKeyPartnerIdRequest, PartnerApiKeyResponse
+from src.pub.api_key_service_pb2 import (
+    GetApiKeyPartnerIdRequest,
+    MirrorApiKeyRequest,
+    MirrorApiKeyResponse,
+    PartnerApiKeyResponse,
+    ValidateApiKeyRequest,
+    ValidateApiKeyResponse,
+)
 from src.pub.api_key_service_pb2_grpc import ApiKeyServiceServicer
 from dependency_injector.wiring import Provide, inject
 from grpc import StatusCode
@@ -8,6 +15,7 @@ from grpc_interceptor.exceptions import GrpcException
 from fastapi import Depends
 from src.core.container import Container
 from src.components.api_key.services import ApiKeyNotFoundError, ApiKeyResponse, ApiKeyService
+from src.exceptions import ApiKeyException
 from src.components.common.rpc_uuid import parse_uuid, uuid_str
 
 
@@ -30,7 +38,7 @@ class ApiKeyServiceGRPC(ApiKeyServiceServicer):
             key_details = await api_key_service.validate_api_key(api_key)
 
             if not key_details:
-                self.__logger.warning(f"[gRPC]: Invalid API key: {api_key}")
+                self.__logger.warning(f"[gRPC]: Invalid API key: {api_key[:6]}...")
                 raise GrpcException(
                     details="Invalid or expired API key.",
                     status_code=StatusCode.UNAUTHENTICATED,
@@ -43,6 +51,9 @@ class ApiKeyServiceGRPC(ApiKeyServiceServicer):
                 is_active=key_details.is_active,
                 scopes=list(key_details.scopes or []),
                 user_context=json.dumps(key_details.user_context or {}),
+                audiences=list(key_details.audiences or []),
+                expires_at=int(key_details.expires_at or 0),
+                key_prefix=key_details.key_prefix or "",
             )
 
             self.__logger.info(f"[gRPC]: Successfully validated API key for partner_id: {key_details.partner_id}")
@@ -96,3 +107,33 @@ class ApiKeyServiceGRPC(ApiKeyServiceServicer):
                 details="Internal server error while fetching API key.",
                 status_code=StatusCode.INTERNAL,
             )
+
+    @inject
+    async def MirrorApiKey(
+        self,
+        request: MirrorApiKeyRequest,
+        context,
+        api_key_service: ApiKeyService = Depends(Provide[Container.api_key_service]),
+    ):
+        """Engine -> console-core registry sync. Only ever touches source="engine" rows."""
+        try:
+            partner_id = parse_uuid(request.partner_id, "partner_id") if request.partner_id else None
+            found = await api_key_service.mirror_engine_key(
+                action=request.action,
+                external_id=request.external_id,
+                partner_id=partner_id,
+                name=request.name or None,
+                prefix=request.prefix or None,
+                scopes=list(request.scopes),
+                expires_at=request.expires_at or None,
+            )
+            self.__logger.info(f"[gRPC]: MirrorApiKey action={request.action} external_id={request.external_id}")
+            return MirrorApiKeyResponse(ok=True, found=bool(found))
+        except ApiKeyException as exc:
+            raise GrpcException(details=str(exc), status_code=StatusCode.INVALID_ARGUMENT)
+        except GrpcException:
+            raise
+        except Exception as exc:
+            self.__logger.error(f"[gRPC]: MirrorApiKey failed: {exc}")
+            raise GrpcException(details="Internal server error mirroring API key.", status_code=StatusCode.INTERNAL)
+

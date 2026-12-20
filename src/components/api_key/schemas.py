@@ -1,5 +1,6 @@
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
+from src.components.api_key.hashing import is_stored_placeholder
 from typing import Optional, List, Dict
 
 
@@ -12,10 +13,19 @@ class ApiKeyResponse(BaseModel):
     is_active: bool
     expires_at: Optional[int] = None
     partner_id: UUID
+    audiences: Optional[List[str]] = None
+    key_prefix: Optional[str] = None
 
     model_config = ConfigDict(
         from_attributes=True,
     )
+
+    @model_validator(mode="after")
+    def _mask_hashed_key(self):
+        # New-format keys keep only a hash; show the prefix, never the stored placeholder.
+        if is_stored_placeholder(self.key):
+            self.key = f"{self.key_prefix or ''}..."
+        return self
 
 
 class ApiKeyGenerateRequest(BaseModel):
@@ -43,6 +53,8 @@ class ApiKeyCreateRequest(BaseModel):
     scopes: Optional[List[str]] = None
     user_context: Optional[Dict] = None
     expires_at: Optional[int] = None
+    # When set, issues a new-format ``ck_live_`` key (hash-only storage) limited to these products.
+    audiences: Optional[List[str]] = None
 
 
 class ApiKeyUpdateRequest(BaseModel):
