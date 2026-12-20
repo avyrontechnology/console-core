@@ -234,6 +234,7 @@ class ApiKeysController:
                 scopes=payload.scopes if payload else None,
                 user_context=payload.user_context if payload else None,
                 expires_at=payload.expires_at if payload else None,
+                audiences=payload.audiences if payload else None,
             )
             return SuccessResponse(api_key)
         except ApiKeyException as exc:

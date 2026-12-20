@@ -267,3 +267,33 @@ class TestApiKeyRepository:
         self.mock_logger.error.assert_called_with(
             "Unexpected error while revoking API key id=11111111-1111-1111-1111-111111111111 for partner_id=10101010-1010-1010-1010-101010101010: Update failed"
         )
+
+
+@pytest.mark.asyncio
+class TestValidateLookup:
+    @pytest.fixture(autouse=True)
+    def setup_class(self, mock_session_factory, mock_logger):
+        self.repo = ApiKeyRepository(session_factory=mock_session_factory, console_service_logger=mock_logger)
+        self.session = mock_session_factory.return_value.__aenter__.return_value
+        result = MagicMock()
+        result.scalars.return_value.first.return_value = None
+        self.session.execute = AsyncMock(return_value=result)
+
+    def _sql(self):
+        return str(self.session.execute.call_args[0][0].compile(compile_kwargs={"literal_binds": True}))
+
+    async def test_new_format_key_is_looked_up_by_hash_never_by_raw(self):
+        from src.components.api_key.hashing import hash_api_key
+        raw = "ck_live_secretvalue"
+        await self.repo.validate_api_key(raw)
+        sql = self._sql()
+        assert hash_api_key(raw) in sql
+        assert raw not in sql
+
+    async def test_legacy_key_still_matches_on_key_column(self):
+        await self.repo.validate_api_key("legacyhex123")
+        assert "console_api_keys.key = 'legacyhex123'" in self._sql()
+
+    async def test_expiry_is_enforced_for_both_formats(self):
+        await self.repo.validate_api_key("legacyhex123")
+        assert "expires_at" in self._sql()

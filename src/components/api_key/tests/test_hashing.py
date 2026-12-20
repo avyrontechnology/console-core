@@ -35,3 +35,26 @@ def test_insert_listener_does_not_overwrite_existing_hash():
     _fill_key_hash(None, None, key)
     assert key.key_hash == "x" * 64
     assert key.key_prefix == "keep"
+
+
+def test_central_key_never_equals_what_is_stored():
+    from src.components.api_key.hashing import (
+        CENTRAL_KEY_PREFIX, generate_central_key, is_central_key, is_stored_placeholder, stored_key_placeholder,
+    )
+    raw, key_hash, prefix = generate_central_key()
+    assert raw.startswith(CENTRAL_KEY_PREFIX) and is_central_key(raw)
+    assert key_hash == hash_api_key(raw)
+    assert raw.startswith(prefix) and prefix != raw
+    placeholder = stored_key_placeholder(key_hash)
+    assert is_stored_placeholder(placeholder) and raw not in placeholder
+    assert generate_central_key()[0] != raw
+
+
+def test_response_masks_stored_placeholder_with_prefix():
+    from uuid import uuid4
+    from src.components.api_key.hashing import stored_key_placeholder
+    from src.components.api_key.schemas import ApiKeyResponse
+    r = ApiKeyResponse(id=uuid4(), key=stored_key_placeholder("f" * 64), is_active=True,
+                       partner_id=uuid4(), key_prefix="ck_live_ab12")
+    assert r.key == "ck_live_ab12..."
+    assert "f" * 10 not in r.key

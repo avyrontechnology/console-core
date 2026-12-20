@@ -35,6 +35,9 @@ class TestApiKeyServiceGRPC:
             is_active=True,
             scopes=["talko:get_leads"],
             user_context={"name": "Api Key User", "user_id": 7},
+            audiences=["talko"],
+            expires_at=1900000000000,
+            key_prefix="ck_live_ab12",
         )
         self.api_key_service_mock.validate_api_key.return_value = mock_key_details
 
@@ -44,6 +47,9 @@ class TestApiKeyServiceGRPC:
             context=self.context_mock,
             api_key_service=self.api_key_service_mock,
         )
+        assert list(response.audiences) == ["talko"]
+        assert response.expires_at == 1900000000000
+        assert response.key_prefix == "ck_live_ab12"
 
         # Assert
         assert isinstance(response, ValidateApiKeyResponse)

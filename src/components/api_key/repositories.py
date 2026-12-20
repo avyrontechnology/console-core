@@ -1,11 +1,13 @@
+import time
 from uuid import UUID
 from contextlib import AbstractContextManager
 from typing import Callable, List
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
+from src.components.api_key.hashing import hash_api_key, is_central_key
 from src.components.api_key.models import ApiKey
 from src.loggers.console_service_logger import ConsoleServiceLogger
 
@@ -29,6 +31,10 @@ class ApiKeyRepository:
         user_context: dict | None = None,
         expires_at: int | None = None,
         description: str | None = None,
+        audiences: list | None = None,
+        stored_key: str | None = None,
+        key_hash: str | None = None,
+        key_prefix: str | None = None,
     ):
         """
         Generate and insert a new API key for a partner.
@@ -47,7 +53,12 @@ class ApiKeyRepository:
                     user_context=user_context,
                     expires_at=expires_at,
                     description=description,
+                    audiences=audiences,
                 )
+                if stored_key is not None:
+                    api_key.key = stored_key
+                    api_key.key_hash = key_hash
+                    api_key.key_prefix = key_prefix
 
                 session.add(api_key)
                 await session.commit()
@@ -76,9 +87,19 @@ class ApiKeyRepository:
                     f"Validating API key: {key[:10]}..."  # log partially for safety
                 )
 
-                # Fetch the API key and ensure it’s active and not deleted
+                # Fetch the API key and ensure it’s active and not deleted.
+                # New-format keys are looked up by hash only (the raw key is never stored).
+                if is_central_key(key):
+                    match = ApiKey.key_hash == hash_api_key(key)
+                else:
+                    match = ApiKey.key == key
+                now_ms = int(time.time() * 1000)
                 result = await session.execute(
-                    select(ApiKey).where(ApiKey.key == key, ApiKey.is_active == True)
+                    select(ApiKey).where(
+                        match,
+                        ApiKey.is_active == True,
+                        or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > now_ms),
+                    )
                 )
                 api_key_obj = result.scalars().first()
 

@@ -43,6 +43,9 @@ class ApiKeyServiceGRPC(ApiKeyServiceServicer):
                 is_active=key_details.is_active,
                 scopes=list(key_details.scopes or []),
                 user_context=json.dumps(key_details.user_context or {}),
+                audiences=list(key_details.audiences or []),
+                expires_at=int(key_details.expires_at or 0),
+                key_prefix=key_details.key_prefix or "",
             )
 
             self.__logger.info(f"[gRPC]: Successfully validated API key for partner_id: {key_details.partner_id}")

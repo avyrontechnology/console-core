@@ -3,6 +3,7 @@ from typing import Optional
 
 from src.components.api_key.constants import ApiKeyResponseMessage, ExceptionMessages
 from src.components.api_key.errors import ApiKeyNotFoundError
+from src.components.api_key.hashing import generate_central_key, stored_key_placeholder
 from src.components.api_key.models import ApiKey
 from src.components.api_key.repositories import ApiKeyRepository
 from src.components.api_key.schemas import ApiKeyResponse
@@ -275,6 +276,7 @@ class ApiKeyService:
         user_context: dict | None = None,
         expires_at: int | None = None,
         auth_service: AuthService = None,
+        audiences: list | None = None,
     ) -> ApiKeyResponse:
         """Create a new, additional API key for a partner (multi-key).
 
@@ -304,6 +306,18 @@ class ApiKeyService:
                 f"Creating new API key for partner_id: {partner_id}"
             )
 
+            raw_key = None
+            extra = {}
+            if audiences is not None:
+                # New format: only the hash is stored; the raw key is returned once below.
+                raw_key, key_hash, prefix = generate_central_key()
+                extra = {
+                    "audiences": list(audiences),
+                    "stored_key": stored_key_placeholder(key_hash),
+                    "key_hash": key_hash,
+                    "key_prefix": prefix,
+                }
+
             new_key = await self.__api_key_repository.generate_api_key(
                 partner_id=partner_id,
                 current_user_id=user_id,
@@ -311,13 +325,17 @@ class ApiKeyService:
                 user_context=user_context,
                 expires_at=expires_at,
                 description=description,
+                **extra,
             )
 
             self.__console_service_logger.info(
                 f"API key created successfully for partner_id={partner_id}, key_id={new_key.id}"
             )
 
-            return ApiKeyResponse.model_validate(new_key)
+            response = ApiKeyResponse.model_validate(new_key)
+            if raw_key is not None:
+                response = response.model_copy(update={"key": raw_key})
+            return response
 
         except Exception as ex:
             self.__console_service_logger.error(
