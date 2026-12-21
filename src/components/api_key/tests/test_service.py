@@ -468,3 +468,56 @@ class TestMirrorEngineKey:
         svc, _ = self._svc()
         with pytest.raises(ApiKeyException):
             await svc.mirror_engine_key(**kw)
+
+
+@pytest.mark.asyncio
+class TestServiceKeys:
+    PID = UUID("22222222-2222-2222-2222-222222222222")
+
+    @pytest.fixture(autouse=True)
+    def setup(self, monkeypatch):
+        from src.config import settings as cfg  # noqa
+        monkeypatch.setattr(cfg, "service_key_issuer_secret", "s3cret")
+        self.repo = AsyncMock()
+        self.svc = ApiKeyService(
+            api_key_repository=self.repo, console_service_logger=AsyncMock(spec=ConsoleServiceLogger),
+            cache_helper=AsyncMock(), auth_service=AsyncMock(), user_repository=AsyncMock(),
+        )
+
+    async def test_wrong_or_missing_secret_is_refused(self, monkeypatch):
+        for bad in ("", "nope"):
+            with pytest.raises(ApiKeyException):
+                await self.svc.issue_service_key(issuer_secret=bad, partner_id=self.PID, description=None,
+                                                 scopes=["talko:x"], audiences=["talko"], expires_at=None)
+        from src.config import settings as cfg  # noqa
+        monkeypatch.setattr(cfg, "service_key_issuer_secret", "")
+        with pytest.raises(ApiKeyException):
+            await self.svc.issue_service_key(issuer_secret="", partner_id=self.PID, description=None,
+                                             scopes=["talko:x"], audiences=["talko"], expires_at=None)
+        self.repo.generate_api_key.assert_not_called()
+
+    async def test_unrestricted_key_is_refused(self):
+        with pytest.raises(ApiKeyException):
+            await self.svc.issue_service_key(issuer_secret="s3cret", partner_id=self.PID, description=None,
+                                             scopes=[], audiences=["talko"], expires_at=None)
+
+    async def test_issue_returns_raw_once_and_stores_hash(self):
+        from datetime import datetime
+        row = MagicMock(id=UUID("33333333-3333-3333-3333-333333333333"), key="h:x", is_active=True,
+                        partner_id=self.PID, scopes=["talko:x"], audiences=["talko"], key_prefix="ck_live_ab",
+                        description="d", expires_at=None, source="console", created_at=datetime.now(),
+                        updated_at=datetime.now(), user_context=None)
+        self.repo.generate_api_key.return_value = row
+        out = await self.svc.issue_service_key(issuer_secret="s3cret", partner_id=self.PID, description="d",
+                                               scopes=["talko:x"], audiences=["talko"], expires_at=None)
+        assert out.key.startswith("ck_live_")
+        kwargs = self.repo.generate_api_key.call_args.kwargs
+        assert kwargs["stored_key"].startswith("h:") and kwargs["key_hash"] and out.key not in kwargs["stored_key"]
+
+    async def test_revoke_requires_secret_and_reports_result(self):
+        self.repo.revoke_api_key_by_id.return_value = MagicMock()
+        assert await self.svc.revoke_service_key(issuer_secret="s3cret", partner_id=self.PID, key_id=self.PID)
+        self.repo.revoke_api_key_by_id.return_value = None
+        assert not await self.svc.revoke_service_key(issuer_secret="s3cret", partner_id=self.PID, key_id=self.PID)
+        with pytest.raises(ApiKeyException):
+            await self.svc.revoke_service_key(issuer_secret="bad", partner_id=self.PID, key_id=self.PID)

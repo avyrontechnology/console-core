@@ -2,6 +2,10 @@ import json
 
 from src.pub.api_key_service_pb2 import (
     GetApiKeyPartnerIdRequest,
+    IssueServiceKeyRequest,
+    IssueServiceKeyResponse,
+    RevokeServiceKeyRequest,
+    RevokeServiceKeyResponse,
     MirrorApiKeyRequest,
     MirrorApiKeyResponse,
     PartnerApiKeyResponse,
@@ -137,3 +141,53 @@ class ApiKeyServiceGRPC(ApiKeyServiceServicer):
             self.__logger.error(f"[gRPC]: MirrorApiKey failed: {exc}")
             raise GrpcException(details="Internal server error mirroring API key.", status_code=StatusCode.INTERNAL)
 
+
+    @inject
+    async def IssueServiceKey(
+        self,
+        request: IssueServiceKeyRequest,
+        context,
+        api_key_service: ApiKeyService = Depends(Provide[Container.api_key_service]),
+    ):
+        try:
+            issued = await api_key_service.issue_service_key(
+                issuer_secret=request.issuer_secret,
+                partner_id=parse_uuid(request.partner_id, "partner_id"),
+                description=request.description or None,
+                scopes=list(request.scopes),
+                audiences=list(request.audiences),
+                expires_at=request.expires_at or None,
+            )
+            self.__logger.info(f"[gRPC]: IssueServiceKey partner_id={request.partner_id} key_id={issued.id}")
+            return IssueServiceKeyResponse(key_id=str(issued.id), key=issued.key, key_prefix=issued.key_prefix or "")
+        except ApiKeyException as exc:
+            code = StatusCode.PERMISSION_DENIED if "not permitted" in str(exc) else StatusCode.INVALID_ARGUMENT
+            raise GrpcException(details=str(exc), status_code=code)
+        except GrpcException:
+            raise
+        except Exception as exc:
+            self.__logger.error(f"[gRPC]: IssueServiceKey failed: {type(exc).__name__}")
+            raise GrpcException(details="Internal server error issuing API key.", status_code=StatusCode.INTERNAL)
+
+    @inject
+    async def RevokeServiceKey(
+        self,
+        request: RevokeServiceKeyRequest,
+        context,
+        api_key_service: ApiKeyService = Depends(Provide[Container.api_key_service]),
+    ):
+        try:
+            revoked = await api_key_service.revoke_service_key(
+                issuer_secret=request.issuer_secret,
+                partner_id=parse_uuid(request.partner_id, "partner_id"),
+                key_id=parse_uuid(request.key_id, "key_id"),
+            )
+            return RevokeServiceKeyResponse(revoked=revoked)
+        except ApiKeyException as exc:
+            code = StatusCode.PERMISSION_DENIED if "not permitted" in str(exc) else StatusCode.INVALID_ARGUMENT
+            raise GrpcException(details=str(exc), status_code=code)
+        except GrpcException:
+            raise
+        except Exception as exc:
+            self.__logger.error(f"[gRPC]: RevokeServiceKey failed: {type(exc).__name__}")
+            raise GrpcException(details="Internal server error revoking API key.", status_code=StatusCode.INTERNAL)
