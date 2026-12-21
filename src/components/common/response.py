@@ -310,3 +310,26 @@ class InvalidPartnerResponse(APIResponse):
             media_type="application/json",
             headers=headers,
         )
+
+
+class TooManyRequestsResponse(APIResponse):
+    """
+    A response class for handling 429 Too Many Requests errors.
+    """
+
+    def __init__(
+        self,
+        detail: str = "Too many requests",
+        headers: Optional[Dict[str, Any]] = None,
+    ):
+        content = {
+            "status": "error",
+            "error_code": "TOO_MANY_REQUESTS",
+            "detail": detail,
+        }
+        super().__init__(
+            content=self.to_json(content),
+            status_code=429,
+            media_type="application/json",
+            headers=headers,
+        )

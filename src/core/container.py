@@ -28,6 +28,7 @@ from src.components.notifications.channels.fcm_channel import FCMChannel
 from src.components.notifications.factory import NotificationChannelFactory
 from src.components.notifications.repositories import NotificationRepository
 from src.components.notifications.services import NotificationService
+from src.components.onboarding.services import OnboardingService
 from src.components.order.repositories import OrderRepository
 from src.components.order.services import OrderService
 from src.components.partner.partner_filter_service import PartnerFilterService
@@ -167,7 +168,8 @@ class Container(containers.DeclarativeContainer):
                 "..components.grace.tasks",
                 "..components.user.tasks",
                 "..components.wallet.tasks",
-                "..components.partner_db_config.controllers"
+                "..components.partner_db_config.controllers",
+                "..components.onboarding.controllers"
             ]
         )
 
@@ -596,4 +598,15 @@ class Container(containers.DeclarativeContainer):
         UserTrackerService,
         user_tracker_repository=user_tracker_repository,
         console_service_logger=console_service_logger,
+    )
+
+    onboarding_service = providers.Factory(
+        OnboardingService,
+        session_factory=db.provided.session,
+        cache_helper=cache_helper,
+        auth_utility=auth_service_utility,
+        user_session_service=user_session_service,
+        location_service=location_service,
+        wallet_service=wallet_service,
+        logger=console_service_logger,
     )

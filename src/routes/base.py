@@ -34,6 +34,7 @@ from ..components.user_metadata.controllers import UserMetadataController
 from src.components.user_tracker.controllers import UserTrackerController
 from ..components.wallet.controllers import WalletController
 from ..components.notifications.controllers import NotificationController
+from src.components.onboarding.controllers import OnboardingController
 
 
 class Router:
@@ -157,4 +158,10 @@ class Router:
             PartnerDBConfigController.partner_db_config_router,
             prefix="",
             tags=["Partner DB Config"],
+        )
+
+        router.include_router(
+            OnboardingController.onboarding_router,
+            prefix="",
+            tags=["Onboarding"],
         )

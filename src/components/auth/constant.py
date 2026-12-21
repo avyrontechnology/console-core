@@ -72,7 +72,7 @@ class UserNameLength:
     MAX_LENGTH: int = 25
     MIN_LENGTH: int = 5
     NAME_MIN_LENGTH: int = 2
-    NAME_MAX_LENGTH: int = 40
+    NAME_MAX_LENGTH: int = 56
 
 
 class RPCExceptionMsg:
@@ -163,6 +163,7 @@ class OtpConstants:
 
 class SignupConfigKeys(str, Enum):
     TALKO: str = "talko"
+    OBOTAAI: str = "obotaai"
 
     def to_config_key(self) -> str:
         return f"is_{self.value}_enabled"

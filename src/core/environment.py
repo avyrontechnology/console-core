@@ -99,6 +99,27 @@ class ENV:
     MONGO_HOST = os.getenv("MONGO_HOST")
     MONGO_PORT = os.getenv("MONGO_PORT")
 
+    # ----------------------
+    # SMTP / Onboarding OTP Mailer
+    # ----------------------
+    SMTP_HOST = os.getenv("SMTP_HOST", "")
+    SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+    SMTP_USER = os.getenv("SMTP_USER", "")
+    SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+    SMTP_FROM_EMAIL = os.getenv("SMTP_FROM_EMAIL", "")
+    SMTP_USE_TLS = os.getenv("SMTP_USE_TLS", "true").lower() in ("1", "true", "yes")
+    OTP_LOG_FALLBACK = os.getenv("OTP_LOG_FALLBACK", "false").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    SESSION_COOKIE_NAME = os.getenv("SESSION_COOKIE_NAME", "otoba_session")
+    SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "false").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+
     # User Walkthrough Configs
     # ----------------------
 
@@ -112,10 +133,23 @@ class ENV:
         """
         Validate that all required environment variables are defined.
         """
+        optional_vars = {
+            "SMTP_HOST",
+            "SMTP_PORT",
+            "SMTP_USER",
+            "SMTP_PASSWORD",
+            "SMTP_FROM_EMAIL",
+            "SMTP_USE_TLS",
+            "OTP_LOG_FALLBACK",
+            "SESSION_COOKIE_NAME",
+            "SESSION_COOKIE_SECURE",
+        }
         missing_vars = [
             var
             for var in cls.__dict__
-            if not var.startswith("__") and not getattr(cls, var)
+            if not var.startswith("__")
+            and var not in optional_vars
+            and not getattr(cls, var)
         ]
         if missing_vars:
             raise EnvironmentError(

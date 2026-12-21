@@ -60,10 +60,19 @@ async def startup_event():
     )
 
     from src.components.rbac.startup_validation import (
+        ensure_default_admin_role,
         ensure_route_permissions,
         ensure_superadmin_grants,
         validate_route_permissions,
     )
+
+    admin_role_report = await ensure_default_admin_role(session_factory)
+    if admin_role_report["created"]:
+        print(
+            "//////////////////////////// seeded default admin role: {} ////////////////////////////".format(
+                admin_role_report["role_id"]
+            )
+        )
 
     # Self-seed any new route slugs first (zero-touch deploys), then
     # fail-closed validate as a safety net.

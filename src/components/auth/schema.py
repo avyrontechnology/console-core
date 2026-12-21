@@ -27,7 +27,7 @@ class UserBase(BaseModel):
     )
     email: EmailStr
     designation: Optional[str] = None
-    phone_number: str
+    phone_number: Optional[str] = None
     parent_id: Optional[UUID] = None
     partner_id: Optional[UUID] = None
     role_id: Optional[UUID] = None
@@ -37,8 +37,22 @@ class UserBase(BaseModel):
     alternate_phone_number: Optional[str] = None
     cloud_agent_number: Optional[str] = None
 
+    @field_validator(
+        "designation",
+        "phone_number",
+        "alternate_phone_number",
+        "cloud_agent_number",
+        mode="before",
+    )
+    @classmethod
+    def empty_string_to_none(cls, value):
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped if stripped else None
+        return value
+
     @model_validator(mode="after")
-    def remove_prefix_from_phone(self) -> "User":
+    def remove_prefix_from_phone(self) -> "UserBase":
         if self.phone_number:
             self.phone_number = self.phone_number.removeprefix("tel:")
         return self
@@ -46,23 +60,32 @@ class UserBase(BaseModel):
     @field_validator("name")
     def validate_name(cls, value):
         value = value.strip()
-        # Regex for valid name (allow spaces, hyphens, and apostrophes)
-        if not re.match(r"^[A-Za-z]+([ ]?[A-Za-z]+)*$", value):
+        # Regex for valid name (allow letters, spaces, hyphens, apostrophes, and dots)
+        if not re.match(r"^[A-Za-z]+([ '\-.][A-Za-z]+)*\.?$", value):
             raise ValueError("Name contains invalid characters")
         return value
-    
+
     @field_validator("cloud_agent_number")
-    def validate_cloud_agent_number(cls, value)-> Any:
+    def validate_cloud_agent_number(cls, value) -> Any:
         if value is None:
             return value
         return value
 
 
 class UserData(UserBase):
-    phone_number: str
+    phone_number: Optional[str] = None
     alternate_phone_number: Optional[str] = None
-    partner_id: UUID
+    partner_id: Optional[UUID] = None
+    workspace_name: Optional[str] = Field(default=None, max_length=128)
     password: str = Field(..., min_length=8)
+
+    @field_validator("workspace_name", mode="before")
+    @classmethod
+    def normalize_workspace_name(cls, value):
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped if stripped else None
+        return value
 
     @field_validator("password")
     def validate_password(cls, password: str) -> str:

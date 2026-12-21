@@ -75,6 +75,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
             "do_login",
             "validate_otp",
             "do_signup",
+            "onboarding_verify_email",
+            "onboarding_resend_otp",
             "get_all_countries",
             "get_states_by_country",
             "get_cities_by_state",
@@ -143,12 +145,16 @@ class AuthMiddleware(BaseHTTPMiddleware):
             )
 
         # -----------------------------------------
-        # 2) FALLBACK TO JWT AUTH
+        # 2) FALLBACK TO JWT AUTH (Bearer header or HttpOnly session cookie)
         # -----------------------------------------
         # (authorization already read above for the precedence check)
+        from src.core.environment import ENV
 
-        # If optional auth endpoint and no Authorization header, skip auth
-        if is_optional_auth and not authorization:
+        raw_cookie = request.cookies.get(ENV.SESSION_COOKIE_NAME) if hasattr(request, "cookies") else None
+        cookie_token = raw_cookie if isinstance(raw_cookie, str) and raw_cookie else None
+
+        # If optional auth endpoint and no Authorization header or cookie, skip auth
+        if is_optional_auth and not authorization and not cookie_token:
             console_service_logger.info(
                 f"Optional auth endpoint without token: {request.url.path}"
             )
@@ -157,16 +163,23 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         console_service_logger.info("Extracting Authorization Header...")
 
-        if not authorization or not authorization.startswith("Bearer "):
+        if authorization:
+            if not authorization.startswith("Bearer "):
+                console_service_logger.error("Missing or invalid Authorization header")
+                return UnauthorizedResponse(detail="Unauthorized User")
+
+            console_service_logger.info("Getting token from header at Middleware...")
+            token_parts = authorization.split(" ")
+            if len(token_parts) != 2:
+                console_service_logger.error("Invalid Authorization header format")
+                return UnauthorizedResponse(detail="Invalid Authorization Header Format")
+            token: str = token_parts[1]
+        elif cookie_token:
+            console_service_logger.info("Getting token from session cookie at Middleware...")
+            token = cookie_token
+        else:
             console_service_logger.error("Missing or invalid Authorization header")
             return UnauthorizedResponse(detail="Unauthorized User")
-
-        console_service_logger.info("Getting token from header at Middleware...")
-        token_parts = authorization.split(" ")
-        if len(token_parts) != 2:
-            console_service_logger.error("Invalid Authorization header format")
-            return UnauthorizedResponse(detail="Invalid Authorization Header Format")
-        token: str = token_parts[1]
 
         if "logout" in request.url.path:
             console_service_logger.info("Logging out request...")
