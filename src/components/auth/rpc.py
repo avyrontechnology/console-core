@@ -1147,7 +1147,7 @@ class AuthServiceGRPC(AuthServiceServicer):
                 return GetPartnerApiKeyResponse(api_key="None")
 
             api_key = api_key_response.key
-            self.__logger.debug(f"Succesfully fetched the API Key: {api_key}")
+            self.__logger.debug(f"Succesfully fetched the API Key: {api_key[:6]}...")
             return GetPartnerApiKeyResponse(api_key=api_key)
         except Exception as exc:
             self.__logger.error(f"Got an unexpected Error: {exc}")
