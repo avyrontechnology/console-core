@@ -10,6 +10,8 @@ class LocalSettings(BaseSettings):
     # telecom_service = "TOCOM"
     redis_host: str = "console-redis"
     redis_port: int = 6379
+    # Shared secret trusted services (OtobaAI engine) present to issue/revoke partner keys. Empty = disabled.
+    service_key_issuer_secret: str = ""
     redis_password: str = "pwd"
 
     mongo_db: str  
@@ -34,6 +36,7 @@ class LocalSettings(BaseSettings):
 
 class ProdSettings(BaseSettings):
     echo_sql: bool = False
+    service_key_issuer_secret: str = ""
 
 
 local_settings = LocalSettings()

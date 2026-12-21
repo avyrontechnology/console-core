@@ -1,3 +1,4 @@
+import hmac
 from uuid import UUID
 from typing import Optional
 
@@ -13,6 +14,7 @@ from src.components.cache.helper import CacheHelper
 from src.components.common.constants import CurrentUserMap
 from src.components.partner.error import PartnerNotFoundError
 from src.components.user.errors import UserNotFoundError
+from src.config import settings
 from src.exceptions import ApiKeyException
 from src.loggers.console_service_logger import ConsoleServiceLogger
 from src.components.cache import Keys as RedisKeys
@@ -589,6 +591,54 @@ class ApiKeyService:
                 f"Error generating API key during onboarding for partner_id={partner_id}: {str(ex)}"
             )
             raise ex
+
+    @staticmethod
+    def _check_issuer_secret(secret: str) -> None:
+        """Trusted-service gate: constant-time compare; an unset secret disables the feature."""
+        expected = getattr(settings, "service_key_issuer_secret", "")
+        if not expected or not hmac.compare_digest(secret or "", expected):
+            raise ApiKeyException("Service key issuance not permitted.")
+
+    async def issue_service_key(
+        self,
+        *,
+        issuer_secret: str,
+        partner_id: UUID,
+        description: str | None,
+        scopes: list[str],
+        audiences: list[str],
+        expires_at: int | None,
+    ) -> ApiKeyResponse:
+        """Issue a hash-only central key for ``partner_id`` on behalf of a trusted service.
+
+        Scopes are taken as given (the caller is trusted and names its own product's
+        scopes); at least one audience and scope is required so a service can never
+        mint an unrestricted key.
+        """
+        self._check_issuer_secret(issuer_secret)
+        if not audiences or not scopes:
+            raise ApiKeyException("A service key needs at least one audience and one scope.")
+        raw_key, key_hash, prefix = generate_central_key()
+        row = await self.__api_key_repository.generate_api_key(
+            partner_id=partner_id,
+            current_user_id=None,
+            scopes=list(scopes),
+            expires_at=expires_at,
+            description=description,
+            audiences=list(audiences),
+            stored_key=stored_key_placeholder(key_hash),
+            key_hash=key_hash,
+            key_prefix=prefix,
+        )
+        self.__console_service_logger.info(f"Service key issued partner_id={partner_id} key_id={row.id}")
+        return ApiKeyResponse.model_validate(row).model_copy(update={"key": raw_key})
+
+    async def revoke_service_key(self, *, issuer_secret: str, partner_id: UUID, key_id: UUID) -> bool:
+        self._check_issuer_secret(issuer_secret)
+        result = await self.__api_key_repository.revoke_api_key_by_id(
+            partner_id=partner_id, key_id=key_id, current_user_id=None
+        )
+        return result is not None
 
     async def mirror_engine_key(
         self,
