@@ -505,7 +505,7 @@ class TestServiceKeys:
         from datetime import datetime
         row = MagicMock(id=UUID("33333333-3333-3333-3333-333333333333"), key="h:x", is_active=True,
                         partner_id=self.PID, scopes=["talko:x"], audiences=["talko"], key_prefix="ck_live_ab",
-                        description="d", expires_at=None, source="console", created_at=datetime.now(),
+                        description="d", expires_at=None, source="console", created_at=1735689600,
                         updated_at=datetime.now(), user_context=None)
         self.repo.generate_api_key.return_value = row
         out = await self.svc.issue_service_key(issuer_secret="s3cret", partner_id=self.PID, description="d",
@@ -521,3 +521,43 @@ class TestServiceKeys:
         assert not await self.svc.revoke_service_key(issuer_secret="s3cret", partner_id=self.PID, key_id=self.PID)
         with pytest.raises(ApiKeyException):
             await self.svc.revoke_service_key(issuer_secret="bad", partner_id=self.PID, key_id=self.PID)
+
+
+@pytest.mark.asyncio
+class TestServiceKeysByEmail:
+    PID = UUID("22222222-2222-2222-2222-222222222222")
+
+    @pytest.fixture(autouse=True)
+    def setup(self, monkeypatch):
+        from src.config import settings as cfg
+        monkeypatch.setattr(cfg, "service_key_issuer_secret", "s3cret")
+        self.repo = AsyncMock()
+        self.svc = ApiKeyService(
+            api_key_repository=self.repo, console_service_logger=AsyncMock(spec=ConsoleServiceLogger),
+            cache_helper=AsyncMock(), auth_service=AsyncMock(), user_repository=AsyncMock(),
+        )
+
+    async def test_partner_comes_from_the_users_email_not_a_guess(self):
+        self.repo.get_partner_id_for_email.return_value = self.PID
+        self.repo.list_api_keys_by_partner.return_value = []
+        await self.svc.list_service_keys(issuer_secret="s3cret", partner_id=None, user_email="a@x.com")
+        self.repo.get_partner_id_for_email.assert_awaited_once_with("a@x.com")
+        self.repo.list_api_keys_by_partner.assert_awaited_once_with(self.PID)
+
+    async def test_unknown_email_is_refused_never_defaulted(self):
+        self.repo.get_partner_id_for_email.return_value = None
+        with pytest.raises(ApiKeyException):
+            await self.svc.list_service_keys(issuer_secret="s3cret", partner_id=None, user_email="nobody@x.com")
+        with pytest.raises(ApiKeyException):
+            await self.svc.revoke_service_key(issuer_secret="s3cret", partner_id=None, key_id=self.PID, user_email="")
+        self.repo.generate_api_key.assert_not_called()
+
+    async def test_list_hides_engine_mirror_rows(self):
+        from datetime import datetime
+        def row(src):
+            return MagicMock(id=self.PID, key="h:x", is_active=True, partner_id=self.PID, scopes=[], audiences=["talko"],
+                             key_prefix="p", description="d", expires_at=None, source=src, created_at=1,
+                             updated_at=datetime.now(), user_context=None)
+        self.repo.list_api_keys_by_partner.return_value = [row("console"), row("engine")]
+        out = await self.svc.list_service_keys(issuer_secret="s3cret", partner_id=self.PID, user_email=None)
+        assert len(out) == 1

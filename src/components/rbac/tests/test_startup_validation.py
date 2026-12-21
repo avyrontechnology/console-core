@@ -143,9 +143,12 @@ def test_mapper_metadata_includes_literal_bridge_scopes():
     assert "obotaai:platform:read" not in meta
 
 
-def test_catalog_includes_talko_route_slugs_and_product_wildcards():
+def test_catalog_includes_talko_route_slugs_and_product_wildcards(monkeypatch):
+    from src.components.auth.permission_mapper import PermissionCategories
     from src.components.rbac.startup_validation import _mapper_metadata
 
+    # Another test module replaces this class attribute; pin it so order does not matter.
+    monkeypatch.setattr(PermissionCategories, "TALKO_PERMISSIONS", {"Call Management": [("initiate_call", False)]})
     meta = _mapper_metadata()
     assert "talko:initiate_call" in meta
     assert meta["talko:*"]["is_internal"] is False and meta["obotaai:*"]["is_internal"] is False
