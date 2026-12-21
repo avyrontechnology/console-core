@@ -163,6 +163,7 @@ class ApiKeyServiceGRPC(ApiKeyServiceServicer):
                 issuer_secret=request.issuer_secret,
                 partner_id=parse_uuid(request.partner_id, "partner_id") if request.partner_id else None,
                 user_email=request.user_email or None,
+                user_id=parse_uuid(request.user_id, "user_id") if request.user_id else None,
                 description=request.description or None,
                 scopes=list(request.scopes),
                 audiences=list(request.audiences),
@@ -191,6 +192,7 @@ class ApiKeyServiceGRPC(ApiKeyServiceServicer):
                 issuer_secret=request.issuer_secret,
                 partner_id=parse_uuid(request.partner_id, "partner_id") if request.partner_id else None,
                 user_email=request.user_email or None,
+                user_id=parse_uuid(request.user_id, "user_id") if request.user_id else None,
                 key_id=parse_uuid(request.key_id, "key_id"),
             )
             return RevokeServiceKeyResponse(revoked=revoked)
@@ -215,6 +217,7 @@ class ApiKeyServiceGRPC(ApiKeyServiceServicer):
                 issuer_secret=request.issuer_secret,
                 partner_id=parse_uuid(request.partner_id, "partner_id") if request.partner_id else None,
                 user_email=request.user_email or None,
+                user_id=parse_uuid(request.user_id, "user_id") if request.user_id else None,
             )
             return ListServiceKeysResponse(
                 keys=[

@@ -250,6 +250,18 @@ class ApiKeyRepository:
             )
             raise
 
+    async def get_partner_id_for_user_id(self, user_id: UUID) -> UUID | None:
+        """The partner an active console user (by id) belongs to, or None."""
+        from src.components.user.models import User
+
+        async with self.__session_factory() as session:
+            result = await session.execute(
+                select(User.partner_id).where(
+                    User.id == user_id, User.is_deleted.is_(False), User.is_active.is_(True)
+                )
+            )
+            return result.scalars().first()
+
     async def get_partner_id_for_email(self, email: str) -> UUID | None:
         """The partner an active console user belongs to, or None if no such user."""
         from sqlalchemy import func

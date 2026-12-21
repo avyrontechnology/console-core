@@ -561,3 +561,21 @@ class TestServiceKeysByEmail:
         self.repo.list_api_keys_by_partner.return_value = [row("console"), row("engine")]
         out = await self.svc.list_service_keys(issuer_secret="s3cret", partner_id=self.PID, user_email=None)
         assert len(out) == 1
+
+
+@pytest.mark.asyncio
+async def test_user_id_is_used_before_email(monkeypatch):
+    from src.config import settings as cfg
+    monkeypatch.setattr(cfg, "service_key_issuer_secret", "s3cret")
+    repo = AsyncMock()
+    pid, uid = UUID("22222222-2222-2222-2222-222222222222"), UUID("44444444-4444-4444-4444-444444444444")
+    repo.get_partner_id_for_user_id.return_value = pid
+    repo.list_api_keys_by_partner.return_value = []
+    svc = ApiKeyService(api_key_repository=repo, console_service_logger=AsyncMock(spec=ConsoleServiceLogger),
+                        cache_helper=AsyncMock(), auth_service=AsyncMock(), user_repository=AsyncMock())
+    await svc.list_service_keys(issuer_secret="s3cret", partner_id=None, user_email="x@y.com", user_id=uid)
+    repo.get_partner_id_for_user_id.assert_awaited_once_with(uid)
+    repo.get_partner_id_for_email.assert_not_called()
+    repo.get_partner_id_for_user_id.return_value = None
+    with pytest.raises(ApiKeyException):  # a known id that resolves to nothing is refused, not retried by email
+        await svc.list_service_keys(issuer_secret="s3cret", partner_id=None, user_email="x@y.com", user_id=uid)
