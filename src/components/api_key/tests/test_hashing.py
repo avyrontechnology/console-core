@@ -58,3 +58,12 @@ def test_response_masks_stored_placeholder_with_prefix():
                        partner_id=uuid4(), key_prefix="ck_live_ab12")
     assert r.key == "ck_live_ab12..."
     assert "f" * 10 not in r.key
+
+
+def test_response_exposes_source_defaulting_to_console():
+    from uuid import uuid4
+    from src.components.api_key.schemas import ApiKeyResponse
+    r = ApiKeyResponse(id=uuid4(), key="k", is_active=True, partner_id=uuid4())
+    assert r.source == "console"
+    r2 = ApiKeyResponse(id=uuid4(), key="engine:x", is_active=True, partner_id=uuid4(), source="engine")
+    assert r2.source == "engine"
