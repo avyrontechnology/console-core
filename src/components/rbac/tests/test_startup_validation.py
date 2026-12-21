@@ -141,3 +141,12 @@ def test_mapper_metadata_includes_literal_bridge_scopes():
         assert meta[slug]["is_internal"] is True
     # Never double-prefixed — these are not "obotaai:platform:read" etc.
     assert "obotaai:platform:read" not in meta
+
+
+def test_catalog_includes_talko_route_slugs_and_product_wildcards():
+    from src.components.rbac.startup_validation import _mapper_metadata
+
+    meta = _mapper_metadata()
+    assert "talko:initiate_call" in meta
+    assert meta["talko:*"]["is_internal"] is False and meta["obotaai:*"]["is_internal"] is False
+    assert "platform:read" in meta  # engine bridge scopes still present
