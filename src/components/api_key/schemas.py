@@ -15,6 +15,8 @@ class ApiKeyResponse(BaseModel):
     partner_id: UUID
     audiences: Optional[List[str]] = None
     key_prefix: Optional[str] = None
+    # "console" = issued here and usable; "engine" = view-only mirror of an OtobaAI key.
+    source: Optional[str] = "console"
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -22,6 +24,8 @@ class ApiKeyResponse(BaseModel):
 
     @model_validator(mode="after")
     def _mask_hashed_key(self):
+        if self.source is None:  # not yet flushed: the column default is "console"
+            self.source = "console"
         # New-format keys keep only a hash; show the prefix, never the stored placeholder.
         if is_stored_placeholder(self.key):
             self.key = f"{self.key_prefix or ''}..."
