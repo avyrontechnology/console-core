@@ -47,6 +47,28 @@ def _mapper_metadata() -> dict[str, dict]:
                 "display_text": f"{title} ({category})",
                 "is_internal": bool(is_internal),
             }
+    # Talko route permissions (`talko:<route_name>`) are what Talko checks on API-key requests
+    # (spec-0090), plus the per-product wildcards a key can be granted wholesale.
+    for category, methods in PermissionCategories.TALKO_PERMISSIONS.items():
+        for method_name, is_internal in methods:
+            slug = f"talko:{method_name}"
+            title = method_name.replace("_", " ").title()
+            meta.setdefault(
+                slug,
+                {
+                    "title": title,
+                    "category": f"Talko {category}",
+                    "display_text": f"{title} (Talko {category})",
+                    "is_internal": bool(is_internal),
+                },
+            )
+    for product, label in (("talko", "Talko"), ("obotaai", "OtobaAI")):
+        meta[f"{product}:*"] = {
+            "title": f"All {label} actions",
+            "category": "API key wildcards",
+            "display_text": f"All {label} actions (API key wildcards)",
+            "is_internal": False,
+        }
     # Literal legacy scope strings (console-core migration Phase 4) — not
     # app-prefixed, seeded as their exact slug so voiceai's API-key
     # principals keep matching them byte-for-byte. Always internal: no
