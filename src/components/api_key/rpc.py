@@ -169,7 +169,7 @@ class ApiKeyServiceGRPC(ApiKeyServiceServicer):
                 expires_at=request.expires_at or None,
             )
             self.__logger.info(f"[gRPC]: IssueServiceKey partner_id={request.partner_id} key_id={issued.id}")
-            return IssueServiceKeyResponse(key_id=str(issued.id), key=issued.key, key_prefix=issued.key_prefix or "")
+            return IssueServiceKeyResponse(key_id=str(issued.id), key=issued.key, key_prefix=issued.key_prefix or "", partner_id=str(issued.partner_id))
         except ApiKeyException as exc:
             code = StatusCode.PERMISSION_DENIED if "not permitted" in str(exc) else StatusCode.INVALID_ARGUMENT
             raise GrpcException(details=str(exc), status_code=code)

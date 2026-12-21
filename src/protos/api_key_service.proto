@@ -75,6 +75,7 @@ message IssueServiceKeyResponse {
     string key_id = 1;
     string key = 2;  // raw secret, returned once
     string key_prefix = 3;
+    string partner_id = 4;  // the partner the key was issued for
 }
 message RevokeServiceKeyRequest {
     string issuer_secret = 1;
