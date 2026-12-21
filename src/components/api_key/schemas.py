@@ -15,6 +15,7 @@ class ApiKeyResponse(BaseModel):
     partner_id: UUID
     audiences: Optional[List[str]] = None
     key_prefix: Optional[str] = None
+    created_at: Optional[int] = None
     # "console" = issued here and usable; "engine" = view-only mirror of an OtobaAI key.
     source: Optional[str] = "console"
 

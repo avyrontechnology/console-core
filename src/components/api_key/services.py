@@ -599,11 +599,37 @@ class ApiKeyService:
         if not expected or not hmac.compare_digest(secret or "", expected):
             raise ApiKeyException("Service key issuance not permitted.")
 
+    async def _service_partner(
+        self, partner_id: UUID | None, user_email: str | None, user_id: UUID | None = None
+    ) -> UUID:
+        """Explicit partner, else the console user's own partner by id, else by email. Never guessed."""
+        if partner_id:
+            return partner_id
+        if user_id:
+            found = await self.__api_key_repository.get_partner_id_for_user_id(user_id)
+            if not found:
+                raise ApiKeyException("No console partner found for that user.")
+            return found
+        found = await self.__api_key_repository.get_partner_id_for_email(user_email or "")
+        if not found:
+            raise ApiKeyException("No console partner found for that user.")
+        return found
+
+    async def list_service_keys(
+        self, *, issuer_secret: str, partner_id: UUID | None, user_email: str | None, user_id: UUID | None = None
+    ) -> list[ApiKeyResponse]:
+        self._check_issuer_secret(issuer_secret)
+        pid = await self._service_partner(partner_id, user_email, user_id)
+        keys = await self.__api_key_repository.list_api_keys_by_partner(pid)
+        return [ApiKeyResponse.model_validate(k) for k in keys if (k.source or "console") == "console"]
+
     async def issue_service_key(
         self,
         *,
         issuer_secret: str,
-        partner_id: UUID,
+        partner_id: UUID | None,
+        user_email: str | None = None,
+        user_id: UUID | None = None,
         description: str | None,
         scopes: list[str],
         audiences: list[str],
@@ -616,6 +642,7 @@ class ApiKeyService:
         mint an unrestricted key.
         """
         self._check_issuer_secret(issuer_secret)
+        partner_id = await self._service_partner(partner_id, user_email, user_id)
         if not audiences or not scopes:
             raise ApiKeyException("A service key needs at least one audience and one scope.")
         raw_key, key_hash, prefix = generate_central_key()
@@ -633,8 +660,12 @@ class ApiKeyService:
         self.__console_service_logger.info(f"Service key issued partner_id={partner_id} key_id={row.id}")
         return ApiKeyResponse.model_validate(row).model_copy(update={"key": raw_key})
 
-    async def revoke_service_key(self, *, issuer_secret: str, partner_id: UUID, key_id: UUID) -> bool:
+    async def revoke_service_key(
+        self, *, issuer_secret: str, partner_id: UUID | None, key_id: UUID, user_email: str | None = None,
+        user_id: UUID | None = None,
+    ) -> bool:
         self._check_issuer_secret(issuer_secret)
+        partner_id = await self._service_partner(partner_id, user_email, user_id)
         result = await self.__api_key_repository.revoke_api_key_by_id(
             partner_id=partner_id, key_id=key_id, current_user_id=None
         )

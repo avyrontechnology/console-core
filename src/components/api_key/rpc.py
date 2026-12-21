@@ -4,6 +4,9 @@ from src.pub.api_key_service_pb2 import (
     GetApiKeyPartnerIdRequest,
     IssueServiceKeyRequest,
     IssueServiceKeyResponse,
+    ListServiceKeysRequest,
+    ListServiceKeysResponse,
+    ServiceKeyInfo,
     RevokeServiceKeyRequest,
     RevokeServiceKeyResponse,
     MirrorApiKeyRequest,
@@ -21,6 +24,12 @@ from src.core.container import Container
 from src.components.api_key.services import ApiKeyNotFoundError, ApiKeyResponse, ApiKeyService
 from src.exceptions import ApiKeyException
 from src.components.common.rpc_uuid import parse_uuid, uuid_str
+
+
+def _epoch_ms(value) -> int:
+    """created_at is stored as epoch seconds; the wire format is milliseconds."""
+    v = int(value or 0)
+    return v * 1000 if 0 < v < 100_000_000_000 else v
 
 
 class ApiKeyServiceGRPC(ApiKeyServiceServicer):
@@ -152,14 +161,16 @@ class ApiKeyServiceGRPC(ApiKeyServiceServicer):
         try:
             issued = await api_key_service.issue_service_key(
                 issuer_secret=request.issuer_secret,
-                partner_id=parse_uuid(request.partner_id, "partner_id"),
+                partner_id=parse_uuid(request.partner_id, "partner_id") if request.partner_id else None,
+                user_email=request.user_email or None,
+                user_id=parse_uuid(request.user_id, "user_id") if request.user_id else None,
                 description=request.description or None,
                 scopes=list(request.scopes),
                 audiences=list(request.audiences),
                 expires_at=request.expires_at or None,
             )
             self.__logger.info(f"[gRPC]: IssueServiceKey partner_id={request.partner_id} key_id={issued.id}")
-            return IssueServiceKeyResponse(key_id=str(issued.id), key=issued.key, key_prefix=issued.key_prefix or "")
+            return IssueServiceKeyResponse(key_id=str(issued.id), key=issued.key, key_prefix=issued.key_prefix or "", partner_id=str(issued.partner_id))
         except ApiKeyException as exc:
             code = StatusCode.PERMISSION_DENIED if "not permitted" in str(exc) else StatusCode.INVALID_ARGUMENT
             raise GrpcException(details=str(exc), status_code=code)
@@ -179,7 +190,9 @@ class ApiKeyServiceGRPC(ApiKeyServiceServicer):
         try:
             revoked = await api_key_service.revoke_service_key(
                 issuer_secret=request.issuer_secret,
-                partner_id=parse_uuid(request.partner_id, "partner_id"),
+                partner_id=parse_uuid(request.partner_id, "partner_id") if request.partner_id else None,
+                user_email=request.user_email or None,
+                user_id=parse_uuid(request.user_id, "user_id") if request.user_id else None,
                 key_id=parse_uuid(request.key_id, "key_id"),
             )
             return RevokeServiceKeyResponse(revoked=revoked)
@@ -191,3 +204,40 @@ class ApiKeyServiceGRPC(ApiKeyServiceServicer):
         except Exception as exc:
             self.__logger.error(f"[gRPC]: RevokeServiceKey failed: {type(exc).__name__}")
             raise GrpcException(details="Internal server error revoking API key.", status_code=StatusCode.INTERNAL)
+
+    @inject
+    async def ListServiceKeys(
+        self,
+        request: ListServiceKeysRequest,
+        context,
+        api_key_service: ApiKeyService = Depends(Provide[Container.api_key_service]),
+    ):
+        try:
+            keys = await api_key_service.list_service_keys(
+                issuer_secret=request.issuer_secret,
+                partner_id=parse_uuid(request.partner_id, "partner_id") if request.partner_id else None,
+                user_email=request.user_email or None,
+                user_id=parse_uuid(request.user_id, "user_id") if request.user_id else None,
+            )
+            return ListServiceKeysResponse(
+                keys=[
+                    ServiceKeyInfo(
+                        key_id=str(k.id),
+                        description=k.description or "",
+                        key_prefix=k.key_prefix or "",
+                        scopes=list(k.scopes or []),
+                        audiences=list(k.audiences or []),
+                        expires_at=int(k.expires_at or 0),
+                        created_at=_epoch_ms(k.created_at),
+                    )
+                    for k in keys
+                ]
+            )
+        except ApiKeyException as exc:
+            code = StatusCode.PERMISSION_DENIED if "not permitted" in str(exc) else StatusCode.NOT_FOUND
+            raise GrpcException(details=str(exc), status_code=code)
+        except GrpcException:
+            raise
+        except Exception as exc:
+            self.__logger.error(f"[gRPC]: ListServiceKeys failed: {type(exc).__name__}")
+            raise GrpcException(details="Internal server error listing API keys.", status_code=StatusCode.INTERNAL)
