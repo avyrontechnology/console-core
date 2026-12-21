@@ -259,7 +259,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         if not api_key_details:
             console_service_logger.error(
-                f"API Key validation failed. Invalid API Key: {api_key}"
+                f"API Key validation failed. Invalid API Key: {api_key[:6]}..."
             )
             return UnauthorizedResponse(detail="Invalid API Key")
 
