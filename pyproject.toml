@@ -5,7 +5,7 @@ pythonpath = ["src"]
 name = "user-service"
 version = "0.1.0"
 description = ""
-authors = ["Aditya <aditya@makunaiglobal.ai>"]
+authors = ["Aditya"]
 readme = "README.md"
 
 [tool.poetry.dependencies]

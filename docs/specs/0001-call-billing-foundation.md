@@ -13,10 +13,10 @@ Scope: **console-core only** (+ a small console-core-ui follow-up). No talko/voi
 
 ## Goals
 
-- One pricer: console-core prices a call from the partner's own billing config (Makunai model).
+- One pricer: console-core prices a call from the partner's own billing config (legacy model).
 - Race-free idempotency per `(wallet, call_id)`, enforced by the database.
 - Rates can only be set by **internal (platform) users** — never by the partner being billed.
-- Zero behavioural change for existing Talko / Makunai flows (except: the race fix applies to them too).
+- Zero behavioural change for existing Talko flows (except: the race fix applies to them too).
 
 ## Non-goals
 
@@ -102,7 +102,7 @@ Because the index is per wallet + call_id (not per service), a Talko `price_call
 | 18 | `service_name` unknown | `INVALID_ARGUMENT` (not INTERNAL) | unit |
 | 19 | `call_id` empty/whitespace/> 128 chars | `INVALID_ARGUMENT` | unit |
 | 20 | migration with pre-existing duplicate `call_id` | migration aborts with a list; nothing deleted | integration |
-| 21 | existing `WalletDebit` Talko/Makunai flows | unchanged results (existing tests pass) | existing suite |
+| 21 | existing `WalletDebit` Talko flows | unchanged results (existing tests pass) | existing suite |
 
 ## Rollout / rollback
 

@@ -119,7 +119,7 @@ async def test_50_concurrent_distinct_calls_all_charged(env):
 
 
 async def test_legacy_debit_path_is_race_free_too(env):
-    """The old Talko/Makunai ``debit_call_charge`` used to find-then-debit outside the lock."""
+    """The old Talko ``debit_call_charge`` used to find-then-debit outside the lock."""
     partner, wallet = await env.new_partner(config=None)
     results = await asyncio.gather(
         *[

@@ -61,34 +61,3 @@ jobs:
         with:
           name: coverage-report
           path: coverage.xml
-
-  sonarcloud:
-    name: SonarCloud Scan
-    runs-on: ubuntu-latest
-    needs: test
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Download Coverage Report
-        uses: actions/download-artifact@v4
-        with:
-          name: coverage-report
-          path: ./
-
-      - name: SonarCloud Scan
-        uses: SonarSource/sonarcloud-github-action@v3
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        with:
-          args: |
-            -Dsonar.projectKey=MakunaiGlobal_console-service
-            -Dsonar.organization=makunaiglobal
-            -Dsonar.sources=src
-            -Dsonar.python.coverage.reportPaths=coverage.xml
-            -Dsonar.exclusions=**/tests/**,**/migrations/**,**/setup.py,**/scripts/**,**/alembic/**,**/protos/**,**/pub/**,**/controllers.py,**/grpc_interceptors/**,**/rpc_main.py,**/controller.py
-            -Dsonar.issue.ignore.multicriteria=e1
-            -Dsonar.issue.ignore.multicriteria.e1.ruleKey=python:S5720
-            -Dsonar.issue.ignore.multicriteria.e1.resourceKey=**/controllers.py

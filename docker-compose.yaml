@@ -19,23 +19,8 @@ services:
       - console-redis
       - console-mongo-db
     networks:
-      - makunai_console
+      - console_net
 
-
-  # console-grpc:
-  #   build:
-  #     # context: ./src
-  #     dockerfile: GrpcDockerfile
-  #   hostname: console-grpc
-  #   container_name: console-grpc
-  #   ports:
-  #     - "50051:50051"
-  #   # env_file:
-  #   #   - bakery/.env
-  #   # volumes:
-  #     # - ./console-grpc:/console-service/
-  #   networks:
-  #     - makunai_console
 
   celery-worker:
     build: .
@@ -44,7 +29,7 @@ services:
     volumes:
       - .:/console-service
     networks:
-      - makunai_console
+      - console_net
    
 
   celery-beat:
@@ -54,7 +39,7 @@ services:
     volumes:
       - .:/console-service
     networks:
-      - makunai_console
+      - console_net
 
 
   console-db:
@@ -72,7 +57,7 @@ services:
     volumes:
       - pgdata:/var/lib/posgresql/data
     networks:
-      - makunai_console
+      - console_net
 
   console-redis:
       container_name: console-redis
@@ -82,7 +67,7 @@ services:
       volumes:
         - redisdata:/data
       networks:
-        - makunai_console
+        - console_net
 
   console-mongo-db:
     container_name: console-mongo-db
@@ -97,7 +82,7 @@ services:
     volumes:
       - mongodata:/data/db
     networks:
-      - makunai_console
+      - console_net
 
 volumes:
   pgdata:
@@ -106,5 +91,5 @@ volumes:
 
 
 networks:
-  makunai_console:
+  console_net:
     external: true
