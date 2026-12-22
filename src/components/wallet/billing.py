@@ -1,6 +1,6 @@
 """Call billing: partner billing config + pure pricing (no I/O).
 
-Mirrors Makunai's model (a per-partner rate config, minute- or second-based, a call
+Mirrors the legacy model (a per-partner rate config, minute- or second-based, a call
 that never connected is never billed) but lives in console-core so every product
 shares one pricer. All money math uses ``Decimal`` — never floats.
 """

@@ -1,15 +1,4 @@
-[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=MakunaiGlobal_console-service&metric=coverage&token=fb98fc5c0efba8f095874d168395b0da94c60211)](https://sonarcloud.io/summary/new_code?id=MakunaiGlobal_console-service)
-[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=MakunaiGlobal_console-service&metric=alert_status&token=fb98fc5c0efba8f095874d168395b0da94c60211)](https://sonarcloud.io/summary/new_code?id=MakunaiGlobal_console-service)
-[![Bugs](https://sonarcloud.io/api/project_badges/measure?project=MakunaiGlobal_console-service&metric=bugs&token=fb98fc5c0efba8f095874d168395b0da94c60211)](https://sonarcloud.io/summary/new_code?id=MakunaiGlobal_console-service)
-[![Code Smells](https://sonarcloud.io/api/project_badges/measure?project=MakunaiGlobal_console-service&metric=code_smells&token=fb98fc5c0efba8f095874d168395b0da94c60211)](https://sonarcloud.io/summary/new_code?id=MakunaiGlobal_console-service)
-[![Duplicated Lines (%)](https://sonarcloud.io/api/project_badges/measure?project=MakunaiGlobal_console-service&metric=duplicated_lines_density&token=fb98fc5c0efba8f095874d168395b0da94c60211)](https://sonarcloud.io/summary/new_code?id=MakunaiGlobal_console-service)
 
-[![Lines of Code](https://sonarcloud.io/api/project_badges/measure?project=MakunaiGlobal_console-service&metric=ncloc&token=fb98fc5c0efba8f095874d168395b0da94c60211)](https://sonarcloud.io/summary/new_code?id=MakunaiGlobal_console-service)
-[![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=MakunaiGlobal_console-service&metric=reliability_rating&token=fb98fc5c0efba8f095874d168395b0da94c60211)](https://sonarcloud.io/summary/new_code?id=MakunaiGlobal_console-service)
-[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=MakunaiGlobal_console-service&metric=security_rating&token=fb98fc5c0efba8f095874d168395b0da94c60211)](https://sonarcloud.io/summary/new_code?id=MakunaiGlobal_console-service)
-[![Technical Debt](https://sonarcloud.io/api/project_badges/measure?project=MakunaiGlobal_console-service&metric=sqale_index&token=fb98fc5c0efba8f095874d168395b0da94c60211)](https://sonarcloud.io/summary/new_code?id=MakunaiGlobal_console-service)
-[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=MakunaiGlobal_console-service&metric=sqale_rating&token=fb98fc5c0efba8f095874d168395b0da94c60211)](https://sonarcloud.io/summary/new_code?id=MakunaiGlobal_console-service)
-[![Vulnerabilities](https://sonarcloud.io/api/project_badges/measure?project=MakunaiGlobal_console-service&metric=vulnerabilities&token=fb98fc5c0efba8f095874d168395b0da94c60211)](https://sonarcloud.io/summary/new_code?id=MakunaiGlobal_console-service)
 
 # Project Setup Guide
 
@@ -26,7 +15,7 @@ This guide outlines the steps to set up the project environment, including creat
         cd console-core
 ##
 ## Clone the repository from GitHub using SSH:
-        git clone git@github.com:MakunaiGlobal/console-service.git
+        git clone git@github.com:avyrontechnology/console-core.git
 
 
 Navigate to the Cloned Repository
