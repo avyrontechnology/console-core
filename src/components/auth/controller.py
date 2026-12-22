@@ -99,7 +99,20 @@ class AuthController:
                 )
             )
             token_data = TokenResponse(**token)
-            return SuccessResponse(jsonable_encoder(token_data))
+            response = SuccessResponse(jsonable_encoder(token_data))
+            from src.core.environment import ENV
+
+            max_age_s = int(ENV.ACCESS_TOKEN_EXPIRE_MINUTES) * 60
+            response.set_cookie(
+                key=ENV.SESSION_COOKIE_NAME,
+                value=token_data.access_token,
+                httponly=True,
+                secure=ENV.SESSION_COOKIE_SECURE,
+                samesite="lax",
+                path="/",
+                max_age=max_age_s,
+            )
+            return response
         except AuthException as ex:
             console_service_logger.error(
                 "Unexpected error during login: {}".format(repr(ex))
@@ -137,7 +150,11 @@ class AuthController:
         try:
             token: str = request.state.token
             await auth_service.logout(token)
-            return SuccessResponse(AuthSuccessMsg.SUCCESSFULL_LOGOUT)
+            response = SuccessResponse(AuthSuccessMsg.SUCCESSFULL_LOGOUT)
+            from src.core.environment import ENV
+
+            response.delete_cookie(key=ENV.SESSION_COOKIE_NAME, path="/")
+            return response
         except AuthException:
             console_service_logger.error(
                 f"Unsuccessfull atempt for logout with token: {token}"
@@ -153,7 +170,6 @@ class AuthController:
 
     @auth_router.post(
         "/do_signup",
-        response_model=UserDataResponse,
         status_code=status.HTTP_201_CREATED,
     )
     @inject
@@ -161,6 +177,7 @@ class AuthController:
         user_data: UserData,
         services: Optional[SignupConfigKeys] = None,
         auth_service: AuthService = Depends(Provide[Container.auth_service]),
+        onboarding_service=Depends(Provide[Container.onboarding_service]),
         console_service_logger: ConsoleServiceLogger = Depends(
             Provide[Container.console_service_logger]
         ),
@@ -169,6 +186,23 @@ class AuthController:
             console_service_logger.info(
                 "Attempting to create new user with email: {}".format(user_data.email)
             )
+            # Self-serve onboarding path: no partner_id supplied -> require mandatory
+            # workspace_name, store pending signup in Redis, send OTP, and defer
+            # Partner/User/Wallet creation until OTP verification succeeds.
+            if user_data.partner_id is None:
+                from src.components.auth.error import OtpMediumMissing
+                from src.components.onboarding.services import OnboardingConflictError
+
+                try:
+                    pending = await onboarding_service.start_signup(user_data)
+                    return SuccessResponse(pending)
+                except ValueError as exc:
+                    return BadRequestResponse(str(exc))
+                except OnboardingConflictError as exc:
+                    return ResourceConflictResponse(str(exc))
+                except OtpMediumMissing as exc:
+                    return BadRequestResponse(str(exc))
+
             user = await auth_service.sing_up(user_data, services)
             return ResourceCreatedResponse(
                 jsonable_encoder(UserDataResponse.model_validate(user))

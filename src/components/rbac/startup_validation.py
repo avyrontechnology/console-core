@@ -191,3 +191,43 @@ async def ensure_superadmin_grants(session_factory) -> dict:
         if granted:
             await session.commit()
     return {"granted": len(granted), "role_id": str(role_id)}
+
+
+async def ensure_default_admin_role(session_factory) -> dict:
+    """Ensure the hierarchy-1 system default Admin role exists.
+
+    Self-serve onboarding assigns every new workspace owner this system role
+    (``partner_id IS NULL``, ``hierarchy = 1``). Without it on a fresh DB,
+    onboarding verification fails with "Default admin role is not configured."
+    Idempotent: leaves an existing hierarchy-1 default role untouched.
+    """
+    from src.components.auth.constant import UserHierarchyLevel
+    from src.components.auth.models import Role
+
+    async with session_factory() as session:
+        existing = (
+            await session.execute(
+                select(Role).where(
+                    Role.hierarchy == UserHierarchyLevel.ADMIN_LEVEL_HIERARCHY,
+                    Role.partner_id.is_(None),
+                )
+            )
+        ).scalars().first()
+        if existing is not None:
+            return {"created": False, "role_id": str(existing.id)}
+
+        role = Role(
+            name="Admin",
+            slug="admin",
+            hierarchy=UserHierarchyLevel.ADMIN_LEVEL_HIERARCHY,
+            partner_id=None,
+            data_scope="ALL",
+            description="Default workspace admin role",
+            is_internal=False,
+            is_active=True,
+            is_deleted=False,
+        )
+        session.add(role)
+        await session.commit()
+        await session.refresh(role)
+        return {"created": True, "role_id": str(role.id)}

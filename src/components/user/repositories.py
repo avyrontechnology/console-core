@@ -249,6 +249,7 @@ class UserRepository:
         async with self.__session_factory() as session:
             try:
                 user_data_dict: dict = user_data.model_dump()
+                user_data_dict.pop("workspace_name", None)
                 user_data_dict["hashed_password"] = user_data_dict.pop("password")
                 user = User(**user_data_dict, is_active=True)
                 # _safe_dict(user) to hide hashed_password
